@@ -12,6 +12,8 @@ ENUML
 	E PLAYER_STATE_DYING
 	E PLAYER_STATE_DEAD
 	
+	E PLAYER_STATE_TRAM
+	
 	; Intro-related
 	E PLAYER_STATE_INTRO_DARK
 	E PLAYER_STATE_INTRO_CITY
@@ -87,7 +89,6 @@ PlrProcessCompass BPBool FALSE
 PlrMouseCool	DWORD 10	; Mouse cooldown frames
 
 PlrState			DWORD PLAYER_STATE_ETC
-PlrStateCallback	BPPtr 0
 PlrStateTimer		REAL4 0.0
 
 PlrStepGain			REAL4 1.0
@@ -302,6 +303,47 @@ Plr_Control PROC EXPORT
 					print str$(velocity.X), 9
 					print str$(velocity.Z), 13, 10
 					
+					.IF (MazeAirlocks)
+						Vector32DPush velocity
+						bpMEM32 velocity.Y, velocity.Z
+						shl velocity.X, 1
+						shl velocity.Y, 1
+						inc velocity.X
+						inc velocity.Y
+						invoke Vector2F, ADDR velocity
+						xor pdx, pdx
+						.WHILE (pdx < MazeAirlocks)
+							mov velocity.Z, rv(Vector2DistanceSqr, ADDR MazeAirlockPos[pdx*8], ADDR velocity)
+							fcmp velocity.Z, f(1)
+							.IF (Carry?)
+								Vector32DPop velocity
+								jmp plrControlPowerupSkip
+							.ENDIF
+							.IF (MazeAirlockVertical[pdx])
+								push velocity.X
+								fld velocity.X
+								fsub f(2)
+								fstp velocity.X
+								mov velocity.Z, rv(Vector2DistanceSqr, ADDR MazeAirlockPos[pdx*8], ADDR velocity)
+								pop velocity.X
+							.ELSE
+								push velocity.Y
+								fld velocity.Y
+								fsub f(2)
+								fstp velocity.Y
+								mov velocity.Z, rv(Vector2DistanceSqr, ADDR MazeAirlockPos[pdx*8], ADDR velocity)
+								pop velocity.Y
+							.ENDIF
+							fcmp velocity.Z, f(1)
+							.IF (Carry?)
+								Vector32DPop velocity
+								jmp plrControlPowerupSkip
+							.ENDIF
+							inc pdx
+						.ENDW
+						Vector32DPop velocity
+					.ENDIF
+					
 					invoke Maze_GetCellI, velocity.X, velocity.Z
 					.IF (flVal == MAZE_FREE_RIGHT) || (flVal == MAZE_FREE_LEFT)
 						or al, MAZE_CELL_PASSLEFT
@@ -371,7 +413,7 @@ Plr_Control PROC EXPORT
 					.ENDIF
 					
 					.IF (NetSock)
-						bpMEM32 NetSound, SndCamera[4]
+						mov NetSound, OFFSET SndCamera[4]
 						invoke Vector32DCopy, ADDR NetSoundPos, ADDR CamPos
 						invoke Net_FormSend, NET_SOUND, NetSock
 					.ENDIF
@@ -401,27 +443,7 @@ Plr_Control PROC EXPORT
 		
 		plrControlPowerupSkip:
 		
-		.IF (PlrPowerup == MAZE_POWERUP_SLEDGEHAMMER) && (PlrPowerupVal)
-			fld deltaTime
-			fmul f(0.1)
-			fsubr PlrPowerupVal
-			fstp PlrPowerupVal
-			invoke Plr_Shake, PlrPowerupVal
-			
-			.IF (PlrPowerupVal & FLT_NEG)
-				mov PlrPowerupVal, 0
-			.ENDIF
-		.ELSEIF (PlrPowerup == MAZE_POWERUP_CAMERA) && (PlrPowerupVal)
-			; Camera
-			fld deltaTime
-			fmul f(0.5)
-			fsubr PlrPowerupVal
-			fstp PlrPowerupVal
-			
-			.IF (PlrPowerupVal & FLT_NEG)
-				mov PlrPowerupVal, 0
-			.ENDIF
-			
+		.IF (PlrPowerup == MAZE_POWERUP_CAMERA) && (PlrPowerupVal)
 			.IF (FXReadPixelsTest == FX_RP_BROKEN)
 				.IF !(PlrPowerupVal)
 					mov DrawWireframe, FALSE
@@ -431,24 +453,6 @@ Plr_Control PROC EXPORT
 					mov DrawWireframe, FALSE
 					;invoke FX_ScreenTexture, ADDR TexFlash
 				.ENDIF
-			.ENDIF
-		.ELSEIF (PlrPowerup == MAZE_POWERUP_METHYLPHENIDATE) && (FreezeTime)
-			fld deltaTime
-			fmul f(0.09)
-			fsubr PlrPowerupDur
-			fstp PlrPowerupDur
-		.ENDIF
-		
-		fcmp PlrPowerupDur
-		.IF (Carry?) || (Zero?)
-			mov PlrPowerupDur, 0
-			
-			.IF !(PlrPowerupVal)
-				.IF (PlrPowerup == MAZE_POWERUP_METHYLPHENIDATE)
-					invoke Plr_FreezeTime, FALSE, NetSock
-				.ENDIF
-				
-				mov PlrPowerup, MAZE_POWERUP_NONE
 			.ENDIF
 		.ENDIF
 	.ENDIF
@@ -742,6 +746,7 @@ Plr_FrustumDot PROC EXPORT Position:BPPtr
 	ret
 Plr_FrustumDot ENDP
 
+;   Mostly interpolation
 Plr_LateProcess PROC EXPORT
 	LOCAL flVal:REAL4, v3Val:Vector3
 	
@@ -886,6 +891,8 @@ Plr_ProcessState PROC EXPORT
 		invoke bpProcessAnimPlayer, ADDR CamAnimPlr, 0
 		mov CamAnimPlr.Interpolation, ANIM_INTERPOLATION
 		
+		bpMEM32 CamBaseFOV, f(75)
+		
 		.IF (NetSock)
 			call Net_LeaderboardClear
 			
@@ -925,7 +932,6 @@ Plr_ProcessState PROC EXPORT
 		bpMEM32 UIFadeVal, f(1)
 		
 		mov PlrState, PLAYER_STATE_ETC
-		mov PlrStateCallback, 0
 		
 		; Random flavor text subtitles
 		invoke nRand, 20
@@ -938,7 +944,8 @@ Plr_ProcessState PROC EXPORT
 		.IF (MazeLayer == 3) && !(GameTips & GAME_TIP_PLACE_GLYPH)
 			vinvoke UI_ShowSubtitles, StrCCPlaceGlyph, UISubDur
 			or GameTips, GAME_TIP_PLACE_GLYPH
-			vinvoke Settings_SaveEnum,OFFSET SettingsRegGameTips,OFFSET GameTips
+			vinvoke Settings_SaveEnum, OFFSET SettingsRegGameTips, \
+			OFFSET GameTips, 1
 		.ENDIF
 		ret
 	.ELSEIF (PlrState == PLAYER_STATE_EXIT)
@@ -949,7 +956,6 @@ Plr_ProcessState PROC EXPORT
 		mov UIFade, UI_FADE_NONE
 		
 		mov PlrState, PLAYER_STATE_EXITING
-		mov PlrStateCallback, 0
 		
 		.IF (MazeElevator)
 			invoke alSourcePlay, SndExit2
@@ -965,7 +971,6 @@ Plr_ProcessState PROC EXPORT
 		mov UIFade, UI_FADE_NONE
 		
 		mov PlrState, PLAYER_STATE_EXITING
-		mov PlrStateCallback, 0
 		
 		invoke SndSetPos, SndCheckpoint, ADDR MazeDoorPos
 		invoke alSourcePlay, SndCheckpoint
@@ -998,8 +1003,6 @@ Plr_ProcessState PROC EXPORT
 					bpMEM32 CamBaseFOV, f(60)
 					bpMEM32 PlrStateTimer, f(5)
 					
-					mov PlrStateCallback, OFFSET plrIntroProgress
-					
 					invoke Vector3Set, ADDR CamPos, 0, CamHeight, 0
 					invoke Vector2Set, ADDR CamRot, f(-0.5), 0
 					mov PlrCanControl, FALSE
@@ -1010,8 +1013,6 @@ Plr_ProcessState PROC EXPORT
 					invoke alSourcePlay, SndIntro
 				.ELSEIF (PlrState == PLAYER_STATE_INTRO_TEXT3)
 					bpMEM32 PlrStateTimer, f(5)
-					
-					mov PlrStateCallback, OFFSET GameStart
 				.ELSE
 					bpMEM32 PlrStateTimer, f(4)
 				.ENDIF
@@ -1025,32 +1026,36 @@ Plr_ProcessState PROC EXPORT
 					mov CamRot.Y, rv(flLerp, CamRot.Y, f(-0.1), deltaTime)
 					
 					mov FogDensity, rv(flLerp, FogDensity, f(0.5), flVal)
+					
+					fld1
+					fadd PlrStateTimer
+					fmul st, st
+					fdivr f(20)
+					fadd f(60)
+					fstp CamBaseFOV
 				CASE PLAYER_STATE_INTRO_TEXT1
-					invoke Vector32DSet, ADDR CamPos, 0, f(7)
+					invoke Vector32DSet, ADDR CamPos, 0, f(4)
 					invoke Vector32DCopy, ADDR CamPosL, ADDR CamPos
 					invoke Vector2Set, ADDR CamRot, 0, 0
 					invoke Vector2Copy, ADDR CamRotL, ADDR CamRot
-				CASE PLAYER_STATE_INTRO_OUTSKIRTS
-					bpMEM32 PlrSpeedScaled, f(2)
+				CASE PLAYER_STATE_INTRO_OUTSKIRTS, PLAYER_STATE_INTRO_WOODS
+					bpMEM32 CamBaseFOV, f(60)
+					bpMEM32 PlrSpeedScaled, f(3)
 					fld deltaTime
-					fmul f(6)
+					fmul f(8)
 					fadd CamPos.Z
 					fstp CamPos.Z
 					
 					mov FogDensity, rv(flLerp, FogDensity, f(0.1), deltaTime)
+					
+					.IF (PlrState == PLAYER_STATE_INTRO_WOODS)
+						mov CamBaseFOV, rv(flLerp, CamBaseFOV, f(90), deltaTime)
+					.ENDIF
 				CASE PLAYER_STATE_INTRO_TEXT2
-					invoke Vector32DSet, ADDR CamPos, 0, f(16)
+					invoke Vector32DSet, ADDR CamPos, 0, f(12)
 					invoke Vector32DCopy, ADDR CamPosL, ADDR CamPos
 					
 					bpMEM32 FogDensity, f(0.5)
-				CASE PLAYER_STATE_INTRO_WOODS
-					bpMEM32 PlrSpeedScaled, f(2)
-					fld deltaTime
-					fmul f(6)
-					fadd CamPos.Z
-					fstp CamPos.Z
-					
-					mov FogDensity, rv(flLerp, FogDensity, f(0.1), deltaTime)
 			ENDSW
 			.IF (SettingsGraphicsParticles)
 				mov PlrPartRain.Position.X, 0
@@ -1137,7 +1142,6 @@ Plr_ProcessState PROC EXPORT
 			.IF (!Carry?)
 				.IF (NetSock)
 					bpMEM32 PlrStateTimer, f(4)
-					mov PlrStateCallback, OFFSET plrDeadSpectate
 				.ELSE
 					vinvoke Settings_EraseSave, TRUE
 					call Maze_Exit
@@ -1208,12 +1212,10 @@ Plr_ProcessState PROC EXPORT
 		.IF !(PlrStateTimer)
 			mov MazeDoorRot, 0
 			bpMEM32 PlrStateTimer, f(4)
-			mov PlrStateCallback, OFFSET plrDeadSpectate
 		.ENDIF
 	.ELSEIF (PlrState == PLAYER_STATE_LEADERBOARD_PREPARE)
 		; Round over
 		bpMEM32 PlrStateTimer, f(6)
-		mov PlrStateCallback, OFFSET plrLeaderboardEnd
 		
 		mov PlrState, PLAYER_STATE_LEADERBOARD
 		
@@ -1256,8 +1258,37 @@ Plr_ProcessState PROC EXPORT
 		mov eax, PlrStateTimer
 		.IF (eax & FLT_NEG)
 			mov PlrStateTimer, 0
-			.IF (PlrStateCallback)
-				call PlrStateCallback
+			.IF (PlrState >= PLAYER_STATE_INTRO_DARK) \
+			&& (PlrState < PLAYER_STATE_INTRO_TEXT3)
+				inc PlrState
+			.ELSEIF (PlrState == PLAYER_STATE_INTRO_TEXT3)
+				call GameStart
+			.ELSEIF (PlrState == PLAYER_STATE_DYING) || \
+			(PlrState == PLAYER_STATE_DEAD) || \
+			(PlrState == PLAYER_STATE_COMPLETED)
+				.IF (NetSock)
+					.IF (PlrState != PLAYER_STATE_COMPLETED)
+						call Plr_ResetLocal
+					.ENDIF
+					mov PlrState, PLAYER_STATE_SPECTATE
+					mov UIFade, UI_FADE_IN
+					mov UIFadeCallback, 0
+					
+					mov CamAnimPlr.TrackPtr, 0
+					invoke Vector3Copy, ADDR CamPosA, ADDR Vector3Zero
+					invoke Vector3Copy, ADDR CamRotA, ADDR Vector3Zero
+					invoke Vector3Set, ADDR CamRot, PIQuarter, PIQuarter, 0
+				.ENDIF
+			.ELSEIF (PlrState == PLAYER_STATE_LEADERBOARD)
+				.IF (NetHosting)
+					.IF (NetPlayersAlive)
+						invoke Net_FormSend, NET_MAZE_PROGRESS, 0
+						
+						call Plr_Progress
+					.ELSE
+						invoke Net_FormSend, NET_RESTART, 0
+					.ENDIF
+				.ENDIF
 			.ENDIF
 		.ENDIF
 	.ENDIF
@@ -1266,9 +1297,15 @@ Plr_ProcessState PROC EXPORT
 	plrEnterFade:
 		invoke bpAnimPlay, ADDR CamAnimPlr, ADDR AnimCamWalk
 		mov PlrCanControl, TRUE
-		mov PlrState, PLAYER_STATE_GAME
+		.IF (MazeState == MAZE_STATE_ASCEND)
+			mov PlrState, PLAYER_STATE_ETC
+		.ELSE
+			mov PlrState, PLAYER_STATE_GAME
+		.ENDIF
 		mov UIFadeCallback, 0
-		ret
+		;   here's hoping I don't have to rewrite all these stupid labels and
+		; retn won't introduce unnecessary epilogue
+		retn
 	plrExitFade:
 		.IF (NetSock)
 			invoke StrLength, StrNetFinished
@@ -1318,11 +1355,12 @@ Plr_ProcessState PROC EXPORT
 		.ELSE
 			.IF (MazeLayer == 63)
 				; Decide ending
-				mov PlrState, PLAYER_STATE_ETC
 				.IF (PlrGlyphs == 7)
 					mov MazeState, MAZE_STATE_CROA
+					mov PlrState, PLAYER_STATE_ETC
 				.ELSE
 					mov MazeState, MAZE_STATE_ASCEND
+					mov PlrState, PLAYER_STATE_ENTER
 				.ENDIF
 				mov UIFade, UI_FADE_IN
 				mov MazeCheck, 0
@@ -1332,22 +1370,7 @@ Plr_ProcessState PROC EXPORT
 			.ENDIF
 		.ENDIF
 		mov UIFadeCallback, 0
-		ret
-	plrIntroProgress:
-		inc PlrState
-		ret
-	plrDeadSpectate:
-		call Plr_ResetLocal
-		mov PlrState, PLAYER_STATE_SPECTATE
-		mov UIFade, UI_FADE_IN
-		mov UIFadeCallback, 0
-		mov PlrStateCallback, 0
-		
-		mov CamAnimPlr.TrackPtr, 0
-		invoke Vector3Copy, ADDR CamPosA, ADDR Vector3Zero
-		invoke Vector3Copy, ADDR CamRotA, ADDR Vector3Zero
-		invoke Vector3Set, ADDR CamRot, PIQuarter, PIQuarter, 0
-		ret
+		retn
 	plrLeaderboard:
 		.IF (NetPlayersAlive)
 			invoke alSourcePlay, SndSurvive
@@ -1357,19 +1380,7 @@ Plr_ProcessState PROC EXPORT
 		mov PlrState, PLAYER_STATE_LEADERBOARD_PREPARE
 		mov PlrStateTimer, 0
 		mov UIFadeCallback, 0
-		ret
-	plrLeaderboardEnd:
-		.IF (NetHosting)
-			.IF (NetPlayersAlive)
-				invoke Net_FormSend, NET_MAZE_PROGRESS, 0
-				
-				call Plr_Progress
-			.ELSE
-				invoke Net_FormSend, NET_RESTART, 0
-			.ENDIF
-		.ENDIF
-		mov PlrStateCallback, 0
-		ret
+		retn
 Plr_ProcessState ENDP
 
 Plr_Progress PROC EXPORT
@@ -1399,7 +1410,7 @@ Plr_ResetLocal PROC EXPORT
 	bpMEM32 CamBaseFOV, f(75)
 	mov PlrItems, 0
 	mov PlrPowerup, MAZE_POWERUP_NONE
-	
+	bpMEM32 CamRotSmooth, f(16)
 	ret
 Plr_ResetLocal ENDP
 
@@ -1477,6 +1488,10 @@ Plr_Teleport PROC EXPORT X:REAL4, Y:REAL4
 	invoke Vector32DSet, ADDR CamPos, X, Y
 	invoke Vector32DCopy, ADDR CamPosL, ADDR CamPos
 	invoke Vector32DCopy, ADDR CamPosP, ADDR CamPos
+	
+	.IF (MazeCrevice == 2)
+		mov MazeCrevice, 1
+	.ENDIF
 	ret
 Plr_Teleport ENDP
 
@@ -1560,9 +1575,50 @@ Plr_Process PROC EXPORT
 		call Plr_Control
 	.ENDIF
 	
+	.IF (PlrPowerup)
+		.IF (PlrPowerup == MAZE_POWERUP_SLEDGEHAMMER) && (PlrPowerupVal)
+			fld deltaTime
+			fmul f(0.1)
+			fsubr PlrPowerupVal
+			fstp PlrPowerupVal
+			invoke Plr_Shake, PlrPowerupVal
+			
+			.IF (PlrPowerupVal & FLT_NEG)
+				mov PlrPowerupVal, 0
+			.ENDIF
+		.ELSEIF (PlrPowerup == MAZE_POWERUP_CAMERA) && (PlrPowerupVal)
+			; Camera
+			fld deltaTime
+			fmul f(0.5)
+			fsubr PlrPowerupVal
+			fstp PlrPowerupVal
+			
+			.IF (PlrPowerupVal & FLT_NEG)
+				mov PlrPowerupVal, 0
+			.ENDIF
+		.ELSEIF (PlrPowerup == MAZE_POWERUP_METHYLPHENIDATE) && (FreezeTime)
+			fld deltaTime
+			fmul f(0.09)
+			fsubr PlrPowerupDur
+			fstp PlrPowerupDur
+		.ENDIF
+		
+		fcmp PlrPowerupDur
+		.IF (Carry?) || (Zero?)
+			mov PlrPowerupDur, 0
+			
+			.IF !(PlrPowerupVal)
+				.IF (PlrPowerup == MAZE_POWERUP_METHYLPHENIDATE)
+					invoke Plr_FreezeTime, FALSE, NetSock
+				.ENDIF
+				
+				mov PlrPowerup, MAZE_POWERUP_NONE
+			.ENDIF
+		.ENDIF
+	.ENDIF
 	call Plr_ProcessState
 	
-	.IF (Maze)
+	.IF (Maze) && (PlrState != PLAYER_STATE_TRAM)
 		IFDEF MODE_DEBUG
 		.IF !(Keys['C'])
 		ENDIF
@@ -1604,10 +1660,21 @@ Plr_Process PROC EXPORT
 			.ENDIF
 		.ENDIF
 		
-		fld PlrSpeedScaled
-		fsqrt
-		fmul f(1.5)
-		fstp CamAnimPlr.Speed
+		.IF (PlrState == PLAYER_STATE_TRAM)
+			mov CamAnimPlr.Speed, 0
+		.ELSE
+			fld PlrSpeedScaled
+			fsqrt
+			fmul f(1.5)
+			fstp CamAnimPlr.Speed
+		.ENDIF
+	.ELSEIF (CamAnimPlr.TrackPtr == OFFSET AnimCamExit) && (InputPowerup)
+		bpMEM32 CamAnimPlr.Speed, f(2)
+		.IF (UIFade)
+			fld UIFadeVal
+			fadd deltaTime
+			fstp UIFadeVal
+		.ENDIF
 	.ELSE
 		bpMEM32 CamAnimPlr.Speed, f(1)
 	.ENDIF
@@ -1617,7 +1684,8 @@ Plr_Process PROC EXPORT
 	invoke alListenerfv, AL_ORIENTATION, ADDR PlrForward
 	
 	; Health restore
-	.IF (PlrState != PLAYER_STATE_STRANGLE)
+	.IF (PlrState != PLAYER_STATE_STRANGLE) && \
+	(MazeState != MAZE_STATE_WASTELAND)
 		fcmp PlrHeal, f(1)
 		.IF (Carry?)
 			fld deltaTime
@@ -1647,7 +1715,9 @@ Plr_Process PROC EXPORT
 	fstp CamFOV
 	
 	; Health affect afterimage
-	.IF (Maze && MazeState == MAZE_STATE_WBBK) || (MazeState == MAZE_STATE_CROA)
+	.IF (Maze && MazeState == MAZE_STATE_WBBK) || \
+	(MazeState == MAZE_STATE_CROA) || ((PlrState >= PLAYER_STATE_INTRO_CITY) &&\
+	(PlrState <= PLAYER_STATE_INTRO_WOODS))
 		mov pax, FXAfterimageEndFull
 		.IF (!FXAfterimageHighFPS)
 			sub pax, SIZEOF BPPtr*4

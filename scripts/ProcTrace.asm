@@ -17,13 +17,16 @@ PROCP MACRO procname, flag, parmbytes, localbytes, reglist, userparms
 	ENDIF
 	
 	IF newlocal or parmbytes
-		push ebp
-		mov ebp,esp
+		push pbp
+		mov pbp, psp
+	ELSEIFDEF PROC_TRACE_STACK
+		push pbp
+		mov pbp, psp
 	ENDIF
 	IF newlocal
 		IF (flag AND 16) EQ 0
 			addbytes = 0 - newlocal	; replicate weird MASM behavior
-			add esp, addbytes		; sub esp, newlocal
+			add psp, addbytes		; sub esp, newlocal
 		ENDIF
 	ENDIF
 	; USES registers
@@ -49,8 +52,8 @@ PROCP MACRO procname, flag, parmbytes, localbytes, reglist, userparms
 			push eax
 			push edx
 			rdtsc
-			mov DWORD PTR [ebp-8], eax
-			mov DWORD PTR [ebp-12], edx
+			mov DWORD PTR [pbp-8], eax
+			mov DWORD PTR [pbp-12], edx
 			pop edx
 			pop eax
 		ENDIF
@@ -59,7 +62,7 @@ PROCP MACRO procname, flag, parmbytes, localbytes, reglist, userparms
 	EXITM %newlocal
 ENDM
 PROCE MACRO procname, flag, parmbytes, localbytes, reglist, userparms
-	LOCAL newlocal, procsym, procstr, trace
+	LOCAL newlocal, procsym, procstr, trace, nregs, procTraceStackPass
 	
 	IFDEF PROC_TRACE_ALL
 		trace = 1
@@ -118,6 +121,29 @@ PROCE MACRO procname, flag, parmbytes, localbytes, reglist, userparms
 	IFDEF PROC_TRACE_TIME
 		newlocal = newlocal + 8
 	ENDIF
+	
+	; Check stack
+	IFDEF PROC_TRACE_STACK
+	;IF (newlocal GT 0)
+		nregs = 0
+		IFNB reglist
+			FOR reg, <reglist>
+				nregs = nregs + 1
+			ENDM
+		ENDIF
+		pushfd
+		push pax
+		lea pax, [psp+8]
+		sub pax, pbp
+		add pax, newlocal + nregs*SIZEOF BPPtr
+		jz procTraceStackPass
+		int 3
+		procTraceStackPass:
+		pop pax
+		popfd
+	;ENDIF
+	ENDIF
+	
 	; USES registers
 	IFNB <reglist>
 		FOR r, reglist
@@ -126,6 +152,8 @@ PROCE MACRO procname, flag, parmbytes, localbytes, reglist, userparms
 	ENDIF
 	; leave
 	IF newlocal or parmbytes
+		leave
+	ELSEIFDEF PROC_TRACE_STACK
 		leave
 	ENDIF
 	IF (flag AND 16)

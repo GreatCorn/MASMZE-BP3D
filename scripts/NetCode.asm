@@ -267,8 +267,21 @@ Net_FormRespond PROC EXPORT Sock:SOCKET, Buffer:BPPtr
 		;pop pcx
 		;ENDIF
 		
+		;invoke RtlMoveMemory, ADDR NetPlayersV, pbx, SIZEOF NetPlayersV
 		inc pbx
-		invoke RtlMoveMemory, ADDR NetPlayersV, pbx, SIZEOF NetPlayersV
+		ASSUME pbx:PTR NetPlayer
+		xor pcx, pcx
+		.WHILE (pcx < SIZEOF NetPlayersV)
+			mov eax, NetPlayerID
+			.IF (NetPlayers[pcx].PlayerID != eax)
+				push pcx
+				invoke RtlMoveMemory, ADDR NetPlayersV[pcx], pbx, SIZEOF NetPlayerVolatile
+				pop pcx
+			.ENDIF
+			add pcx, SIZEOF NetPlayerVolatile
+			add pbx, SIZEOF NetPlayerVolatile
+		.ENDW
+		ASSUME pbx:nothing
 	.ELSEIF (BYTE PTR [pbx] == NET_START_GAME)
 		mov MazeState, MAZE_STATE_LOBBY_CREAK
 	.ELSEIF (BYTE PTR [pbx] == NET_START_GAME_REQUEST)
@@ -374,6 +387,10 @@ Net_FormRespond PROC EXPORT Sock:SOCKET, Buffer:BPPtr
 		mbm MazeShop, [pbx].MazeShop
 		mbm MazeSlam, [pbx].MazeSlam
 		mbm MazeTeleport, [pbx].MazeTeleport
+		mbm MazeTram, [pbx].MazeTram
+		invoke Vector3Copy, ADDR MazeTramPos, ADDR [pbx].MazeTramPos
+		bpMEM32 MazeTramRot[4], [pbx].MazeTramRot
+		bpMEM32 MazeTramSpeed, [pbx].MazeTramSpeed
 		
 		ASSUME pbx:nothing
 		
@@ -390,6 +407,10 @@ Net_FormRespond PROC EXPORT Sock:SOCKET, Buffer:BPPtr
 			.IF ([pbx].HBD)
 				invoke HBD_Spawn, [pbx].HBD
 			.ENDIF
+			mov al, HDL
+			.IF ([pbx].HDL) && !(al)
+				invoke HDL_Spawn, [pbx].HDL
+			.ENDIF
 			.IF ([pbx].Kubale)
 				invoke Kubale_Spawn, [pbx].Kubale
 				.IF ([pbx].Kubale == KUBALE_EVENT)
@@ -401,15 +422,29 @@ Net_FormRespond PROC EXPORT Sock:SOCKET, Buffer:BPPtr
 					.ENDIF
 				.ENDIF
 			.ENDIF
+			mov al, Shilbrik
+			.IF ([pbx].Shilbrik) && !(al)
+				invoke Shilbrik_Spawn, [pbx].Shilbrik
+			.ENDIF
 			.IF ([pbx].Wmblyk) && ([pbx].Wmblyk != WMBLYK_STEALTH_WAIT) && \
 			([pbx].Wmblyk != WMBLYK_STEALTH_APPEAR)
 				invoke Wmblyk_Spawn, [pbx].Wmblyk
 			.ENDIF
 		.ELSE				; Trigger appropriate events
+			; HDL
+			mov al, HDL
+			.IF ([pbx].HDL) && !(al)
+				invoke HDL_Spawn, [pbx].HDL
+			.ENDIF
 			; Kubale (may fail the regular way for some reason)
 			mov al, Kubale
 			.IF ([pbx].Kubale != al) 
 				invoke Kubale_Spawn, [pbx].Kubale
+			.ENDIF
+			; Shilbrik
+			mov al, Shilbrik
+			.IF ([pbx].Shilbrik) && !(al)
+				invoke Shilbrik_Spawn, [pbx].Shilbrik
 			.ENDIF
 			; Vebra
 			mov al, Vebra
@@ -445,6 +480,7 @@ Net_FormRespond PROC EXPORT Sock:SOCKET, Buffer:BPPtr
 		
 		mbm Shilbrik, [pbx].Shilbrik
 		invoke Vector2Copy, ADDR ShilbrikCellT, ADDR [pbx].ShilbrikCellT
+		mbm ShilbrikCrawling, [pbx].ShilbrikCrawling
 		bpMEM32 ShilbrikPatience, [pbx].ShilbrikPatience
 		invoke Vector3Copy, ADDR ShilbrikPos, ADDR [pbx].ShilbrikPos
 		bpMEM32 ShilbrikRot, [pbx].ShilbrikRot
@@ -460,15 +496,18 @@ Net_FormRespond PROC EXPORT Sock:SOCKET, Buffer:BPPtr
 		bpMEM32 VirdyaSpeed, [pbx].VirdyaSpeed
 		bpMEM32 VirdyaStrafe, [pbx].VirdyaStrafe
 		
-		.IF ([pbx].Wmblyk != WMBLYK_STEALTH_WAIT) && \
-		([pbx].Wmblyk != WMBLYK_STEALTH_APPEAR)
-			mbm Wmblyk, [pbx].Wmblyk
-			.IF (PlrState != PLAYER_STATE_STRANGLE)
-				invoke Vector3Copy, ADDR WmblykPos, ADDR [pbx].WmblykPos
-				bpMEM32 WmblykRot, [pbx].WmblykRot
+		.IF (Wmblyk != WMBLYK_DEAD) || !([pbx].Wmblyk)
+			.IF ([pbx].Wmblyk != WMBLYK_STEALTH_WAIT) && \
+			([pbx].Wmblyk != WMBLYK_STEALTH_APPEAR) && \
+			([pbx].Wmblyk != WMBLYK_JUMPSCARE)
+				mbm Wmblyk, [pbx].Wmblyk
+				.IF (PlrState != PLAYER_STATE_STRANGLE)
+					invoke Vector3Copy, ADDR WmblykPos, ADDR [pbx].WmblykPos
+					bpMEM32 WmblykRot, [pbx].WmblykRot
+					bpMEM32 WmblykStateVal, [pbx].WmblykStateVal
+				.ENDIF
+				bpMEM32 WmblykStrPlr, [pbx].WmblykStrPlr
 			.ENDIF
-			bpMEM32 WmblykStateVal, [pbx].WmblykStateVal
-			bpMEM32 WmblykStrPlr, [pbx].WmblykStrPlr
 		.ENDIF
 		
 		ASSUME pbx:nothing
@@ -551,11 +590,15 @@ Net_FormRespond PROC EXPORT Sock:SOCKET, Buffer:BPPtr
 	.ELSEIF (BYTE PTR [pbx] == NET_SOUND)
 		print "NET_SOUND", 13, 10
 		
-		invoke SndSetPos, DWORD PTR [pbx+1], ADDR [pbx+5]
-		invoke alSourcePlay, DWORD PTR [pbx+1]
+		bpMEM32 NetSound, DWORD PTR [pbx+1]
+		invoke Vector32DCopy, ADDR NetSoundPos, ADDR [pbx+5]
+		
+		mov pbx, NetSound
+		invoke SndSetPos, DWORD PTR [pbx], ADDR NetSoundPos
+		invoke alSourcePlay, DWORD PTR [pbx]
 		
 		.IF (NetHosting)
-			invoke Net_FormSend, NET_GAME_STATES, Sock
+			invoke Net_FormSend, NET_SOUND, Sock
 		.ENDIF
 	.ENDIF
 	pop pbx
@@ -602,7 +645,14 @@ Net_FormSend PROC EXPORT MsgType:BYTE, Sock:SOCKET
 	.ELSEIF (al == NET_PLAYER_VOLATILE)
 		;print "NET_PLAYER_VOLATILE"
 		; Populate NetPlayerVolatile struct and send
-		invoke Net_PopulateVolatile, ADDR buf+1
+		;lea pax, buf
+		;inc pax
+		mov pax, NetPlayerID
+		shl pax, NetPlayerShift
+		push pax
+		invoke Net_PopulateVolatile, ADDR NetPlayersV[pax]
+		pop pax
+		invoke RtlMoveMemory, ADDR buf[1], ADDR NetPlayersV[pax], SIZEOF NetPlayerVolatile
 	.ELSEIF (al == NET_PLAYERS_VOLATILE)
 		;print "NET_PLAYERS_VOLATILE"
 		; Populate own NetPlayerVolatile struct and send all
@@ -646,6 +696,10 @@ Net_FormSend PROC EXPORT MsgType:BYTE, Sock:SOCKET
 		mbm [pbx].MazeShop, MazeShop
 		mbm [pbx].MazeSlam, MazeSlam
 		mbm [pbx].MazeTeleport, MazeTeleport
+		mbm [pbx].MazeTram, MazeTram
+		invoke Vector3Copy, ADDR [pbx].MazeTramPos, ADDR MazeTramPos
+		bpMEM32 [pbx].MazeTramRot, MazeTramRot[4]
+		bpMEM32 [pbx].MazeTramSpeed, MazeTramSpeed
 		
 		pop pbx
 		ASSUME pbx:nothing
@@ -681,6 +735,7 @@ Net_FormSend PROC EXPORT MsgType:BYTE, Sock:SOCKET
 		
 		mbm [pbx].Shilbrik, Shilbrik
 		invoke Vector2Copy, ADDR [pbx].ShilbrikCellT, ADDR ShilbrikCellT
+		mbm [pbx].ShilbrikCrawling, ShilbrikCrawling
 		bpMEM32 [pbx].ShilbrikPatience, ShilbrikPatience
 		invoke Vector3Copy, ADDR [pbx].ShilbrikPos, ADDR ShilbrikPos
 		bpMEM32 [pbx].ShilbrikRot, ShilbrikRot
@@ -1117,9 +1172,11 @@ Net_ScoreAdd PROC EXPORT Score:SDWORD
 	;shl pax, NetPlayerShift
 	;mov ecx, Score
 	;add NetPlayersV[pax].Score, ecx
-	mov eax, Score
-	add NetScore, eax
-	invoke UI_ShowTextPopup, ADDR NetScoreStr, UISubDur
+	.IF (NetSock)
+		mov eax, Score
+		add NetScore, eax
+		invoke UI_ShowTextPopup, ADDR NetScoreStr, UISubDur
+	.ENDIF
 	ret
 Net_ScoreAdd ENDP
 
@@ -1191,6 +1248,8 @@ Net_Draw PROC EXPORT
 				.IF (rv(Maze_OnHedgePodium, ADDR NetPlayersVL[pbx].Position))
 					bpMEM32 headPos.X, f(0.1)
 				.ENDIF
+			.ELSEIF (NetPlayersV[pbx].PlrState == PLAYER_STATE_TRAM)
+				bpMEM32 headPos.X, f(0.4)
 			.ENDIF
 			invoke glTranslatef, NetPlayersVL[pbx].Position.X, headPos.X, \
 			NetPlayersVL[pbx].Position.Z
@@ -1489,13 +1548,19 @@ Net_Fixed PROC EXPORT
 		
 		add pbx, SIZEOF NetPlayerVolatile
 	.ENDW
+	pop pbx
 	ret
 Net_Fixed ENDP
 
 Net_Process PROC EXPORT
 	LOCAL Dot:Vector3, ClPlr:BPPtr, Anim:BPPtr, OpenDoor:BYTE, Blink:BPBool
 	
-	print "NetProcess Enter", 13, 10
+	;mov pax, NetPlayerID
+	;shl pax, NetPlayerShift
+	;mov eax, NetPlayersV[pax].BodyRot
+	;print real4$(eax), 13, 10
+	
+	;print "NetProcess Enter", 13, 10
 	fld NetVolatileTimer[0]
 	fsub deltaUnscaled
 	fstp NetVolatileTimer[0]
@@ -1509,13 +1574,16 @@ Net_Process PROC EXPORT
 			
 			; Continuously volatile entity states
 			.IF (Kubale == KUBALE_ACTIVE) || (Wmblyk == WMBLYK_WALK) || \
-			(HDL) || (Virdya)
+			(HDL) || (Virdya) || (Shilbrik)
 				;print str$(SIZEOF NetMazeEntities), 13, 10
 				invoke Net_FormSend, NET_MAZE_ENTITIES, NetSock
 			.ENDIF
 		.ENDIF
 		
 		.IF (NetHosting)
+			.IF (MazeTram)
+				invoke Net_FormSend, NET_MAZE_ELEMENTS, NetSock
+			.ENDIF
 			invoke Net_FormSend, NET_PLAYERS_VOLATILE, 0
 		.ELSE
 			invoke Net_FormSend, NET_PLAYER_VOLATILE, NetSock
@@ -1588,12 +1656,22 @@ Net_Process PROC EXPORT
 			
 			
 			; Interpolate the position and rotation
-			invoke Vector3Lerp, ADDR NetPlayersVL[pbx].Position, \
-			ADDR NetPlayersV[pbx].Position, delta20
-			invoke Vector2LerpAngle, ADDR NetPlayersVL[pbx].Rotation, \
-			ADDR NetPlayersV[pbx].Rotation, delta20
-			mov NetPlayersVL[pbx].Rotation.Y, \
-			rv(flAngle, NetPlayersVL[pbx].Rotation.Y)
+			;.IF (NetPlayersV[pbx].PlrState == PLAYER_STATE_TRAM)
+			
+			;.ELSE
+				invoke Vector3Lerp, ADDR NetPlayersVL[pbx].Position, \
+				ADDR NetPlayersV[pbx].Position, delta20
+			;.ENDIF
+			
+			.IF (NetPlayersV[pbx].PlrState == PLAYER_STATE_DEAD) || \
+			(NetPlayersV[pbx].PlrState == PLAYER_STATE_DYING)
+				bpMEM32 NetPlayersVL[pbx].Rotation.X, PIHalf
+			.ELSE
+				invoke Vector2LerpAngle, ADDR NetPlayersVL[pbx].Rotation, \
+				ADDR NetPlayersV[pbx].Rotation, delta20
+				mov NetPlayersVL[pbx].Rotation.Y, \
+				rv(flAngle, NetPlayersVL[pbx].Rotation.Y)
+			.ENDIF
 			
 			; Calculate speed
 			.IF ((MazeState == MAZE_STATE_LOBBY_FALL) && (MazeCheckPos.Y))
@@ -1734,7 +1812,12 @@ Net_Process PROC EXPORT
 	.ELSE
 		mov NetPlayersVL[pbx].Visible, NET_VISIBLE_LOCAL or NET_VISIBLE_GLOBAL
 	.ENDIF
-	invoke Vector3Copy, ADDR NetPlayersVL[pbx].Position, ADDR CamPosL
+	.IF (NetPlayersV[pbx].PlrState == PLAYER_STATE_TRAM)
+		invoke Vector3Copy, ADDR NetPlayersVL[pbx].Position, ADDR MazeTramPlrPos
+		invoke Rotate2DPoint, ADDR NetPlayersVL[pbx].Position, MazeTramRot, FALSE
+	.ELSE
+		invoke Vector3Copy, ADDR NetPlayersVL[pbx].Position, ADDR CamPosL
+	.ENDIF
 	invoke Vector2Copy, ADDR NetPlayersVL[pbx].Rotation, ADDR CamRotL
 	
 	.IF (PlrState != PLAYER_STATE_EXITING)
@@ -1766,6 +1849,6 @@ Net_Process PROC EXPORT
 		.ENDIF
 	.ENDIF
 	pop pbx
-	print "NetProcess Exit", 13, 10
+	;print "NetProcess Exit", 13, 10
 	ret
 Net_Process ENDP

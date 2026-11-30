@@ -16,7 +16,10 @@ ShilbrikBlinkTex	DWORD 0
 ShilbrikCooldown	REAL4 0.0
 ShilbrikCell		Vector2 <>
 ShilbrikCellT		Vector2 <>
+ShilbrikCrawling	BPBool FALSE
 ShilbrikLookTimer	REAL4 0.0
+ShilbrikMental		REAL4 0.0		; Hallucinations timer
+ShilbrikMentalAnim	REAL4 0.0		; Eyes animation timer
 ShilbrikPatience	REAL4 6.0, 7.0	; Patience, max
 ShilbrikPos			Vector3 <>
 ShilbrikPosP		Vector3 <>
@@ -28,12 +31,52 @@ ShilbrikSpeed		REAL4 0.0
 ShilbrikStep		BPBool FALSE
 
 ShilbrikMazeMap		BPPtr 0
-ShilbrikMazeMapT	BPPtr 0	; UNUSED
 ShilbrikStack		BPPtr 0
 ShilbrikStackT		BPPtr 0
 ShilbrikStackPtr	BPPtr 0
 
+ShilbrikEyePart		ParticleSystem <>
+
 .CODE
+
+Shilbrik_Attack PROC EXPORT
+	LOCAL flVal:REAL4, v3Val:Vector3
+	
+	mov flVal, \
+	rv(Vector32DDistance, OFFSET ShilbrikPos, OFFSET CamPos)
+	fcmp flVal, f(1)
+	.IF (Carry?)
+		invoke Maze_GetRandomPos, ADDR v3Val, FALSE
+		invoke Plr_Teleport, v3Val.X, v3Val.Z
+		mov CamRot.Y, rv(flRandRange, PIN, PI)
+		bpMEM32 CamRotL.Y, CamRot.Y
+		
+		mov UIFade, UI_FADE_IN
+		mov UIFadeVal, FLT_1
+		mov UIFadeDisp, FLT_1
+		
+		bpMPM UIDeadTipStr, StrTipShilbrik
+		
+		fld PlrHealth
+		fsub f(0.6)
+		fstp PlrHealth
+		mov PlrHeal, 0
+		
+		fld ShilbrikMental
+		fadd f(16)
+		fstp ShilbrikMental
+		
+		;mov PlrGlyphsInMaze, 0
+		;invoke Net_FormSend, NET_MAZE_ELEMENTS, NetSock
+		
+		invoke SndSetPos, SndHurt, ADDR CamPos
+		invoke alSourcePlay, SndHurt
+		mov NetSound, OFFSET SndHurt
+		invoke Vector32DCopy, ADDR NetSoundPos, ADDR CamPos
+		invoke Net_FormSend, NET_SOUND, NetSock
+	.ENDIF
+	ret
+Shilbrik_Attack ENDP
 
 Shilbrik_Hide PROC EXPORT
 	LOCAL minRoute:BPPtr, bounds:Vector2, pos:Vector3
@@ -166,41 +209,26 @@ Shilbrik_Hide PROC EXPORT
 Shilbrik_Hide ENDP
 
 Shilbrik_Spawn PROC EXPORT State:BPEnum
-	.IF (State == SHILBRIK_NONE)
-		.IF (ShilbrikMazeMap)
-			invoke bpFree, bpDefHeap, 0, ShilbrikMazeMap
-			invoke bpFree, bpDefHeap, 0, ShilbrikMazeMapT
-			mov ShilbrikMazeMap, 0
-			mov ShilbrikMazeMapT, 0
-		.ENDIF
-		.IF (ShilbrikStack)
-			invoke HSFree, ShilbrikStack
-			invoke HSFree, ShilbrikStackT
-			mov ShilbrikStack, 0
-			mov ShilbrikStackT, 0
-		.ENDIF
-	.ELSE
+	.IF (ShilbrikMazeMap)
+		invoke bpFree, bpDefHeap, 0, ShilbrikMazeMap
+		mov ShilbrikMazeMap, 0
+	.ENDIF
+	.IF (ShilbrikStack)
+		invoke HSFree, ShilbrikStack
+		invoke HSFree, ShilbrikStackT
+		mov ShilbrikStack, 0
+	.ENDIF
+	.IF (State != SHILBRIK_NONE)
 		mov ShilbrikStack, rv(HSCreate, SHILBRIK_STACK_COUNT)
 		mov ShilbrikStackT, rv(HSCreate, SHILBRIK_STACK_COUNT)
 		
-		;mov pax, SHILBRIK_STACK_COUNT
-		;inc pax
-		;shl pax, BPPtrShift
-		;print str$(pax), " STACK SIZE", 13, 10
-		
 		mov ShilbrikMazeMap, \
-		rv(bpMalloc, bpDefHeap, HEAP_ZERO_MEMORY, MazeByteSize)
-		mov ShilbrikMazeMapT, \
 		rv(bpMalloc, bpDefHeap, HEAP_ZERO_MEMORY, MazeByteSize)
 		
 		bpMEM32 ShilbrikBlinkTex, TexShilbrikBlink[0]
 		
 		bpMEM32 ShilbrikPatience, ShilbrikPatience[4]
 	
-		mov ShilbrikAnimPlr.FrameType, BPA_FRAME_VERTEX	; Init animator
-		mov ShilbrikAnimPlr.Mesh, OFFSET MeshShilbrik
-		mov ShilbrikAnimPlr.MeshUseNormals, TRUE
-		invoke bpAnimPlay, ADDR ShilbrikAnimPlr, ADDR AnimShilbrikIdle
 		invoke Maze_GetRandomPos, ADDR ShilbrikPos, FALSE
 		invoke Vector32DCopy, ADDR ShilbrikPosL, ADDR ShilbrikPos
 		invoke Vector32DCopy, ADDR ShilbrikPosP, ADDR ShilbrikPos
@@ -251,6 +279,37 @@ Shilbrik_StackMove PROC EXPORT
 	ret
 Shilbrik_StackMove ENDP
 
+
+Shilbrik_Create PROC EXPORT
+	mov ShilbrikAnimPlr.FrameType, BPA_FRAME_VERTEX	; Init animator
+	mov ShilbrikAnimPlr.Mesh, OFFSET MeshShilbrik
+	mov ShilbrikAnimPlr.MeshUseNormals, TRUE
+	invoke bpAnimPlay, ADDR ShilbrikAnimPlr, ADDR AnimShilbrikIdle
+	
+	mov ShilbrikEyePart.Billboard, PARTICLE_BILLBOARD_Y or PARTICLE_BILLBOARD_X
+	mov ShilbrikEyePart.Count, 64
+	mov ShilbrikEyePart.Rotate, TRUE
+	invoke Vector2Set, ADDR ShilbrikEyePart.Distance, f(0.5), f(9)
+	mov ShilbrikEyePart.Fade, PARTICLE_FADE_IN or PARTICLE_FADE_OUT or \
+	PARTICLE_FADE_DIST
+	bpMEM32 ShilbrikEyePart.Friction, f(0.2)
+	mov ShilbrikEyePart.VelocityAffects, PARTICLE_VELOCITY_POSITION \
+	or PARTICLE_VELOCITY_ROTATION
+	invoke Vector2Set, ADDR ShilbrikEyePart.Lifetime, f(2), f(6)
+	invoke Vector2Set, ADDR ShilbrikEyePart.Scale, f(0.2), f(0.4)
+	invoke Vector2Set, ADDR ShilbrikEyePart.Velocity, f(0.01), f(0.1)
+	invoke Particles_Create, ADDR ShilbrikEyePart
+	
+	push pbx
+	ASSUME pbx:PTR Particle
+	mov pbx, ShilbrikEyePart.Particles
+	.WHILE (pbx < ShilbrikEyePart.EndAddr)
+		mov [pbx].Lifetime, rv(flRand)
+		add pbx, SIZEOF Particle
+	.ENDW
+	pop pbx
+	ret
+Shilbrik_Create ENDP
 
 Shilbrik_Draw PROC EXPORT
 	call glPushMatrix
@@ -306,35 +365,7 @@ Shilbrik_Process PROC EXPORT
 		.IF (PlrState == PLAYER_STATE_GAME) && \
 		(ShilbrikAnimPlr.TrackPtr == OFFSET AnimShilbrikJump)
 			.IF (rv(flInRange, ShilbrikAnimPlr.Timer, f(7), f(15)))
-				mov flVal, \
-				rv(Vector32DDistance, OFFSET ShilbrikPos, OFFSET CamPos)
-				fcmp flVal, f(1)
-				.IF (Carry?)
-					invoke Maze_GetRandomPos, ADDR v3Val, FALSE
-					invoke Plr_Teleport, v3Val.X, v3Val.Z
-					mov CamRot.Y, rv(flRandRange, PIN, PI)
-					bpMEM32 CamRotL.Y, CamRot.Y
-					
-					mov UIFade, UI_FADE_IN
-					mov UIFadeVal, FLT_1
-					mov UIFadeDisp, FLT_1
-					
-					bpMPM UIDeadTipStr, StrTipShilbrik
-					
-					fld PlrHealth
-					fsub f(0.6)
-					fstp PlrHealth
-					mov PlrHeal, 0
-					
-					;mov PlrGlyphsInMaze, 0
-					;invoke Net_FormSend, NET_MAZE_ELEMENTS, NetSock
-					
-					invoke SndSetPos, SndHurt, ADDR CamPos
-					invoke alSourcePlay, SndHurt
-					bpMEM32 NetSound, SndHurt
-					invoke Vector32DCopy, ADDR NetSoundPos, ADDR CamPos
-					invoke Net_FormSend, NET_SOUND, NetSock
-				.ENDIF
+				call Shilbrik_Attack
 			.ENDIF
 		.ELSEIF ((ShilbrikAnimPlr.TrackPtr == OFFSET AnimShilbrikBack) || \
 		(ShilbrikAnimPlr.TrackPtr == OFFSET AnimShilbrikLeft) || \
@@ -374,12 +405,8 @@ Shilbrik_Process PROC EXPORT
 	shr ShilbrikCell.X, 1
 	shr ShilbrikCell.Y, 1
 	
-	.IF (Shilbrik != SHILBRIK_ATTACK)
-		mov ShilbrikTPlrPos, rv(GetPlrNearPos, OFFSET ShilbrikPos)
-	.ENDIF
-	
 	; Visibility detection
-	mov visible, TRUE
+	;mov visible, TRUE
 	;mov flVal, rv(Vector32DDistanceSqr, ShilbrikTPlrPos, OFFSET ShilbrikPos)
 	;fcmp flVal, f(8)
 	;.IF (!Carry?)
@@ -387,11 +414,36 @@ Shilbrik_Process PROC EXPORT
 	;		mov visible, FALSE
 	;	.ENDIF
 	;.ENDIF
-	.IF (visible)
+	;.IF (visible)
 		.IF (rv(Maze_PlrVisibleGlobal, OFFSET ShilbrikPos, f(1)))
 			mov visible, TRUE
 		.ELSE
 			mov visible, FALSE
+		.ENDIF
+	;.ENDIF
+	
+	.IF (Shilbrik != SHILBRIK_ATTACK)
+		mov ShilbrikTPlrPos, rv(GetPlrNearPos, OFFSET ShilbrikPos)
+		
+		.IF !(visible) && !(NetSock)
+			mov flVal, \
+			rv(Vector32DDistanceSqr, OFFSET ShilbrikPos, ShilbrikTPlrPos)
+			fcmp flVal, f(100)
+			.IF (!Carry?)
+				push pbx
+				xor pbx, pbx
+				.WHILE (pbx < 64)
+					invoke Maze_GetRandomPos, ADDR v3Val, FALSE
+					.IF !(rv(Maze_PlrVisibleGlobal, ADDR v3Val, f(1)))
+						print "Teleported Shilbrik", 13, 10
+						invoke Vector32DCopy, ADDR ShilbrikPos, ADDR v3Val
+						invoke Vector32DCopy, ADDR ShilbrikPosL, ADDR v3Val
+						.BREAK
+					.ENDIF
+					inc pbx
+				.ENDW
+				pop pbx
+			.ENDIF
 		.ENDIF
 	.ENDIF
 	
@@ -428,13 +480,19 @@ Shilbrik_Process PROC EXPORT
 				mov Shilbrik, SHILBRIK_PASSIVE
 			.ENDIF
 		.ENDIF
-	.ELSEIF (Shilbrik == SHILBRIK_ATTACK)
+	.ELSEIF (Shilbrik == SHILBRIK_ATTACK) && (!(NetSock) || (NetHosting))
+		.IF !(ShilbrikCooldown)
+			bpMEM32 ShilbrikCooldown, f(2)
+			mov ShilbrikTPlrPos, rv(GetPlrNearPos, OFFSET ShilbrikPos)
+		.ENDIF
 		.IF (rv(Maze_Raycast, OFFSET ShilbrikPos, ShilbrikTPlrPos, TRUE))
+			mov ShilbrikCrawling, FALSE
+			
 			fld ShilbrikLookTimer
 			fsub deltaTime
 			fstp ShilbrikLookTimer
 			
-			.IF (ShilbrikLookTimer & FLT_NEG)
+			.IF (ShilbrikLookTimer & FLT_NEG)				
 				mov pax, ShilbrikTPlrPos
 				invoke Vector2Set, ADDR ShilbrikTarget, REAL4 PTR [pax], \
 				REAL4 PTR [pax+8]
@@ -447,7 +505,7 @@ Shilbrik_Process PROC EXPORT
 				mov ShilbrikStackPtr, SIZEOF BPPtr
 				invoke Vector32DCopy, ADDR ShilbrikTarget, ADDR ShilbrikPos
 				
-				mov ShilbrikLookTimer, FLT_1
+				bpMEM32 ShilbrikLookTimer, f(1)
 			.ENDIF
 			
 			.IF (rv(Shilbrik_StackMove))
@@ -455,13 +513,28 @@ Shilbrik_Process PROC EXPORT
 			.ENDIF
 		.ELSE
 			invoke Vector32DCopy, ADDR ShilbrikTarget, ShilbrikTPlrPos
+			.IF (MazeCrevice)
+				mov flVal, rv(Vector32DDistanceSqr, OFFSET ShilbrikPos, OFFSET MazeCrevicePos)
+				fcmp flVal, f(3)
+				.IF (Carry?)
+					mov flVal, rv(Vector32DDistanceSqr, ShilbrikTPlrPos, OFFSET MazeCrevicePos)
+					fcmp flVal, f(2)
+					.IF (Carry?)
+						mov ShilbrikCrawling, TRUE
+					.ENDIF
+				.ELSE
+					mov ShilbrikCrawling, FALSE
+				.ENDIF
+			.ENDIF
 		.ENDIF
 		
-		mov flVal, rv(Vector32DDistanceSqr, OFFSET ShilbrikPos, ShilbrikTPlrPos)
-		fcmp flVal, f(3)
-		.IF (Carry?)
-			.IF !(rv(Maze_Raycast, OFFSET ShilbrikPos, ShilbrikTPlrPos, TRUE))
-				mov Shilbrik, SHILBRIK_JUMP
+		.IF !(ShilbrikCrawling)
+			mov flVal, rv(Vector32DDistanceSqr, OFFSET ShilbrikPos, ShilbrikTPlrPos)
+			fcmp flVal, f(3)
+			.IF (Carry?)
+				.IF !(rv(Maze_Raycast, OFFSET ShilbrikPos, ShilbrikTPlrPos, TRUE))
+					mov Shilbrik, SHILBRIK_JUMP
+				.ENDIF
 			.ENDIF
 		.ENDIF
 		
@@ -506,6 +579,10 @@ Shilbrik_Process PROC EXPORT
 			mov ShilbrikCooldown, 0
 		.ENDIF
 	.ENDIF
+
+	.IF (ShilbrikCrawling)
+		call Shilbrik_Attack
+	.ENDIF
 	
 	; Rotate
 	.IF (Shilbrik != SHILBRIK_WARN) && (Shilbrik != SHILBRIK_JUMP)
@@ -522,13 +599,17 @@ Shilbrik_Process PROC EXPORT
 	fstp flVal
 	invoke Vector32DMoveEach, ADDR ShilbrikPos, ADDR ShilbrikTarget, flVal
 	.IF (Shilbrik == SHILBRIK_ATTACK) || (Shilbrik == SHILBRIK_JUMP)
-		mov al, FALSE
+		.IF (ShilbrikCrawling)
+			mov al, TRUE or 128
+		.ELSE
+			mov al, TRUE
+		.ENDIF
 	.ELSE
 		mov al, TRUE
 	.ENDIF
 	invoke Maze_CollideLayout, ADDR ShilbrikPos, f(0.85), al
 	invoke Vector32DCopy, ADDR ShilbrikPosP, ADDR ShilbrikPosL
-	invoke Vector32DLerp, ADDR ShilbrikPosL, ADDR ShilbrikPos, delta10
+	invoke Vector3Lerp, ADDR ShilbrikPosL, ADDR ShilbrikPos, delta10
 	
 	invoke SndSetPos, SndShilbrikHide[0], ADDR ShilbrikPosL
 	invoke SndSetPos, SndShilbrikHide[4], ADDR ShilbrikPosL
@@ -560,7 +641,7 @@ Shilbrik_Process PROC EXPORT
 	
 		; Choose traverse animations
 		fcmp ShilbrikSpeed, f(0.1)
-		.IF (Carry?)
+		.IF (Carry?) && !(ShilbrikCrawling)
 			.IF (ShilbrikAnimPlr.TrackPtr != OFFSET AnimShilbrikIdle)
 				invoke bpAnimPlay, ADDR ShilbrikAnimPlr, ADDR AnimShilbrikIdle
 			.ENDIF
@@ -587,7 +668,11 @@ Shilbrik_Process PROC EXPORT
 				.ENDIF
 			.ENDIF
 			
-			.IF (ShilbrikAnimPlr.TrackPtr != OFFSET AnimShilbrikBack) && \
+			.IF (ShilbrikCrawling)
+				.IF (ShilbrikAnimPlr.TrackPtr != OFFSET AnimShilbrikCrawl)
+					invoke bpAnimPlay, ADDR ShilbrikAnimPlr, ADDR AnimShilbrikCrawl
+				.ENDIF
+			.ELSEIF (ShilbrikAnimPlr.TrackPtr != OFFSET AnimShilbrikBack) && \
 			(ShilbrikAnimPlr.TrackPtr != OFFSET AnimShilbrikLeft) && \
 			(ShilbrikAnimPlr.TrackPtr != OFFSET AnimShilbrikRight) && \
 			(ShilbrikAnimPlr.TrackPtr != OFFSET AnimShilbrikRun)
@@ -602,6 +687,11 @@ Shilbrik_Process PROC EXPORT
 	.ENDIF
 	
 	mov ShilbrikRot[4], rv(flLerpAngle, ShilbrikRot[4], ShilbrikRot, delta10)
+	
+	; Scare Virdya
+	.IF (Virdya)
+		vinvoke Virdya_Scare, OFFSET ShilbrikPos, TRUE
+	.ENDIF
 	
 	; Collide with player
 	.IF (PlrState == PLAYER_STATE_GAME)
@@ -618,9 +708,13 @@ Shilbrik_Process PROC EXPORT
 					fstp PlrHealth
 					invoke SndSetPos, SndHurt, ADDR ShilbrikPos
 					invoke alSourcePlay, SndHurt
-					bpMEM32 NetSound, SndHurt
+					mov NetSound, OFFSET SndHurt
 					invoke Vector32DCopy, ADDR NetSoundPos, ADDR CamPos
 					invoke Net_FormSend, NET_SOUND, NetSock
+					
+					fld ShilbrikMental
+					fadd f(8)
+					fstp ShilbrikMental
 				.ENDIF
 			.ENDIF
 		.ENDIF

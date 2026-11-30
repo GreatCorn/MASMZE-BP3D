@@ -109,6 +109,7 @@ WBBK_Process PROC EXPORT
 		.IF (WBBKTimer & FLT_NEG)
 			invoke SndSetPos, SndWBBK, ADDR WBBKPos
 			.IF (rv(SndPlaying, SndWBBK) != AL_PLAYING)
+				invoke alSourcef, SndWBBK, AL_PITCH, FLT_1
 				invoke alSourcePlay, SndWBBK
 				print "WEBUBYCHKO", 13, 10
 			.ENDIF

@@ -14,13 +14,15 @@ IFDEF MODE_DEBUG
 	ECHO Compiling MASMZE-BP3D in debug mode.
 	;BP_TRACEABLE_HEAP EQU <1>
 	BP_EXPORT_NAMES EQU <1>
+	PROC_TRACE			EQU <1>
+	PROC_TRACE_ALL		EQU <1>
+	PROC_TRACE_FPU		EQU <1>
+	PROC_TRACE_STACK	EQU <1>
+	;PROC_TRACE_TIME		EQU <1>
 ENDIF
 
-;PROC_TRACE		EQU <1>
-PROC_TRACE_ALL	EQU <1>
-PROC_TRACE_FPU	EQU <1>
 TraceFiles TEXTEQU <!<\
-						;scripts\HDL.asm,\
+						;scripts\Vague.asm,\
 					!>>
 include scripts\ProcTrace.asm
 include ..\BoilPlate3D\src\BP3D.asm
@@ -129,6 +131,7 @@ IFNDEF real4$
 ENDIF
 IFNDEF rv
 	rv MACRO ProcName:REQ, Args:VARARG
+		LOCAL procCall
 		procCall EQU <invoke ProcName>
 		FOR var,<Args>
 			procCall CATSTR procCall,<, var>
@@ -457,6 +460,7 @@ include scripts\NetCode.inc
 
 AUDIO_OPENAL	EQU <1>
 include scripts\SndUtils.asm
+VAGUE_MAX	EQU 8
 include scripts\Resources.asm
 
 include scripts\HeapStack.asm
@@ -474,6 +478,7 @@ include scripts\HBD.asm
 include scripts\HDL.asm
 include scripts\Kubale.asm
 include scripts\Shilbrik.asm
+include scripts\Vague.asm
 include scripts\Vebra.asm
 include scripts\Virdya.asm
 include scripts\WBBK.asm
@@ -491,6 +496,9 @@ GPadParse PROTO :BPPtr
 CreateScene PROC EXPORT
 	call Plr_Create
 	call Maze_Create
+	call Kubale_Create
+	call Shilbrik_Create
+	call Vague_Create
 	call Virdya_Create
 	call Wmblyk_Create
 	ret
@@ -592,6 +600,9 @@ DrawScene PROC EXPORT
 	.IF (NetSock)
 		call Net_Draw
 	.ENDIF
+	.IF (VagueCount)
+		call Vague_Draw
+	.ENDIF
 	call Plr_Draw
 	
 	.IF (GameState == GAME_STATE_MENU) && (UIMenuSplash >= 2)
@@ -615,6 +626,9 @@ FixedScene PROC EXPORT
 	fmul deltaScale
 	fstp deltaFixed
 	call Maze_Fixed
+	.IF (VagueCount)
+		call Vague_Fixed
+	.ENDIF
 	.IF (Virdya)
 		call Virdya_Fixed
 	.ENDIF
@@ -650,7 +664,8 @@ GameInit ENDP
 GameStart PROC EXPORT
 	mov PlrCanControl, TRUE
 	mov PlrHealth, FLT_1
-	mov PlrStateCallback, 0
+	
+	mov ShilbrikMental, 0
 	
 	bpMEM32 FogDensity, MazeFog
 	invoke alSourceStop, SndIntro
@@ -993,7 +1008,6 @@ MenuInit PROC EXPORT
 	mov deltaScale, FLT_1
 	
 	mov PlrState, PLAYER_STATE_ETC
-	mov PlrStateCallback, 0
 	mov CamAnimPlr.TrackPtr, 0
 	mov UIState, UI_STATE_MENU_MAIN
 	
@@ -1072,6 +1086,8 @@ ProcessScene PROC EXPORT
 	.IF (GameState == GAME_STATE_MENU) && (GameComplete & GAME_COMPLETE_CROA)
 		mov CamLightPos.Y, rv(flLerp, CamLightPos.Y, 0, deltaTime)
 	.ENDIF
+	
+	call Maze_LateProcess
 	call Plr_LateProcess
 	ret
 ProcessScene ENDP
@@ -1277,7 +1293,7 @@ OnInput PROC EXPORT BPInStruct:BPPtr
 						vinvoke Vector2Set, OFFSET UIPlushSqueak, 0, 0
 						mov UIPlushSqueaked, FALSE
 						vinvoke Vector3Set, OFFSET UIPlushPos, 0, f(-0.25), f(-5)
-						bpMEM32 UIPlushRot, f(-540)
+						bpMEM32 UIPlushRot.Y, f(-540)
 						mov UIPlushColor.W, FLT_1
 					.ELSE
 						mov PlrPowerupDur, FLT_1
@@ -1344,20 +1360,36 @@ OnInput PROC EXPORT BPInStruct:BPPtr
 				CASE VK_MBUTTON
 					not DrawWireframe
 				CASE '0'
+					mov MazeNote, 9 or 32
+					invoke Vector32DCopy, ADDR MazeNotePos, ADDR Vector3One
 					bpMEM32 MazeCurWallMDL, MdlWall
 				CASE '1'
+					mov MazeNote, 10 or 32
+					invoke Vector32DCopy, ADDR MazeNotePos, ADDR Vector3One
 					bpMEM32 MazeCurWallMDL, MdlWallClerestory
 				CASE '2'
+					mov MazeNote, 11 or 32
+					invoke Vector32DCopy, ADDR MazeNotePos, ADDR Vector3One
 					bpMEM32 MazeCurWallMDL, MdlWallWainscot
 				CASE '3'
+					mov MazeNote, 4 or 32
+					invoke Vector32DCopy, ADDR MazeNotePos, ADDR Vector3One
 					bpMEM32 MazeCurWallMDL, MdlWallColumn
 				CASE '4'
+					mov MazeNote, 5 or 32
+					invoke Vector32DCopy, ADDR MazeNotePos, ADDR Vector3One
 					bpMEM32 MazeCurWallMDL, MdlWallArch
 				CASE '5'
+					mov MazeNote, 6 or 32
+					invoke Vector32DCopy, ADDR MazeNotePos, ADDR Vector3One
 					bpMEM32 MazeCurWallMDL, MdlWallTunnel
 				CASE '6'
+					mov MazeNote, 7 or 32
+					invoke Vector32DCopy, ADDR MazeNotePos, ADDR Vector3One
 					bpMEM32 MazeCurWallMDL, MdlWallSlit
 				CASE '7'
+					mov MazeNote, 8 or 32
+					invoke Vector32DCopy, ADDR MazeNotePos, ADDR Vector3One
 					bpMEM32 MazeCurWallMDL, MdlWallSlant
 				ENDIF
 			ENDSW
@@ -1707,6 +1739,8 @@ OnStart PROC EXPORT
 	call LoadResources
 	; Wait for frame to establish, then continue loading
 	mov LoadState, LOADING_WAIT
+	
+	;bpMEM32 bpFixedInterval, f(0.04166666667)
 	
 	; Apply window settings, this will call OnRender
 	invoke bpSetDisplayDevice, ADDR FMain, SettingsGraphicsDisplay

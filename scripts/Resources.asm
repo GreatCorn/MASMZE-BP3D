@@ -37,12 +37,16 @@ AnimPlrIdle			BPAnimTrack <>
 AnimPlrStretch		BPAnimTrack <>
 AnimPlrWalk			BPAnimTrack <>
 AnimShilbrikBack	BPAnimTrack <>
+AnimShilbrikCrawl	BPAnimTrack <>
 AnimShilbrikIdle	BPAnimTrack <>
 AnimShilbrikJump	BPAnimTrack <>
 AnimShilbrikLeft	BPAnimTrack <>
 AnimShilbrikRight	BPAnimTrack <>
 AnimShilbrikRun		BPAnimTrack <>
 AnimShilbrikWarn	BPAnimTrack <>
+AnimTramAction		BPAnimTrack <>
+AnimVagueIdle		BPAnimTrack <>
+AnimVagueWalk		BPAnimTrack <>
 AnimVasFloat		BPAnimTrack <>
 AnimVebraGo			BPAnimTrack <>
 AnimVebraSit		BPAnimTrack <>
@@ -60,6 +64,7 @@ AnimWmblykBlind		BPAnimTrack <>
 AnimWmblykCrawl		BPAnimTrack <>
 AnimWmblykDead		BPAnimTrack <>
 AnimWmblykStrangle	BPAnimTrack <>
+AnimWmblykTramEnter	BPAnimTrack <>
 AnimWmblykWalk		BPAnimTrack <>
 
 ; ----- FONTS -----
@@ -128,6 +133,9 @@ MdlPlaneG			DWORD ?
 MdlPlaneR			DWORD ?
 MdlPlaneRBroken		DWORD ?
 MdlPlanks			DWORD ?
+MdlPlatformFloor	DWORD ?
+MdlPlatformRoof		DWORD ?
+MdlPlatformWall		DWORD ?
 MdlPlrAcc			DWORD ?
 MdlPlrScarfStatic	DWORD ?
 MdlPodiumFloor		DWORD ?
@@ -146,10 +154,6 @@ MdlTerrain			DWORD ?
 MdlTorlagg			DWORD ?
 MdlTrack			DWORD ?
 MdlTrackTurn		DWORD ?
-MdlTram				DWORD ?
-MdlTramD			DWORD ?, ?, ?, ?
-MdlTramDG			DWORD ?, ?, ?, ?
-MdlTramG			DWORD ?
 MdlUpFloor			DWORD ?
 MdlUpRoof			DWORD ?
 MdlUpWalls			DWORD ?
@@ -184,6 +188,8 @@ MeshMotrya			BPMesh?
 MeshPlr				BPMesh?
 MeshPlrScarf		BPMesh?	; Non-volatile
 MeshShilbrik		BPMesh?
+MeshTram			BPMesh?
+MeshVague			BPMesh?
 MeshVas				BPMesh?
 MeshVebra			BPMesh?
 MeshVirdya			BPMesh?
@@ -212,10 +218,12 @@ TexDoor				DWORD ?
 TexDoorAirlock		DWORD ?
 TexDoorBlur			DWORD ?
 TexDoorLift			DWORD ?
+TexDraw				DWORD 11 DUP (?)
 TexDugGlyph			DWORD ?
 TexDust				DWORD ?
 TexEBD				DWORD ?, ?, ?
 TexEBDShadow		DWORD ?
+TexEye				DWORD ?, ?, ?
 TexFacade			DWORD ?
 TexFlash			DWORD ?
 TexFloor			DWORD ?
@@ -228,7 +236,7 @@ TexGlimpse			DWORD ?, ?, ?
 TexGlyph			DWORD 7 DUP(?)
 TexGlyphs			DWORD ?
 TexHBD				DWORD ?
-TexHDL				DWORD ?
+TexHDL				DWORD ?, ?
 TexHedge			DWORD ?
 TexIcon				DWORD ?
 TexKey				DWORD ?
@@ -250,8 +258,10 @@ TexMud				DWORD ?
 TexMudDug			DWORD ?
 TexNoise			DWORD ?
 TexPaper			DWORD ?
+TexPaperVebra		DWORD ?
 TexPipe				DWORD ?
 TexPl				DWORD ?, ?, ?, ?
+TexPlIcon			DWORD ?, ?, ?, ?
 TexPlanks			DWORD ?
 TexPlaster			DWORD ?
 
@@ -294,6 +304,7 @@ TexTutorial			DWORD ?
 TexTutorialJ		DWORD ?
 TexUIArrow			DWORD ?
 TexUICircle			DWORD ?
+TexVague			DWORD ?
 TexVas				DWORD ?
 TexVasPlane			DWORD ?
 TexVebra			DWORD ?
@@ -502,6 +513,8 @@ LoadResources PROC EXPORT
 		
 		LoadBPA OFFSET AnimShilbrikBack,	"assets\anim\shilbrikBack.bpa"
 		mov AnimShilbrikBack.Looping, TRUE
+		LoadBPA OFFSET AnimShilbrikCrawl,	"assets\anim\shilbrikCrawl.bpa"
+		mov AnimShilbrikCrawl.Looping, TRUE
 		LoadBPA OFFSET AnimShilbrikIdle,	"assets\anim\shilbrikIdle.bpa"
 		mov AnimShilbrikIdle.Looping, TRUE
 		LoadBPA OFFSET AnimShilbrikJump,	"assets\anim\shilbrikJump.bpa"
@@ -512,6 +525,13 @@ LoadResources PROC EXPORT
 		LoadBPA OFFSET AnimShilbrikRun,		"assets\anim\shilbrikRun.bpa"
 		mov AnimShilbrikRun.Looping, TRUE
 		LoadBPA OFFSET AnimShilbrikWarn,	"assets\anim\shilbrikWarn.bpa"
+		
+		LoadBPA OFFSET AnimTramAction,		"assets\anim\tramAction.bpa"
+		
+		LoadBPA OFFSET AnimVagueIdle,	"assets\anim\vagueIdle.bpa"
+		mov AnimVagueIdle.Looping, TRUE
+		LoadBPA OFFSET AnimVagueWalk,	"assets\anim\vagueWalk.bpa"
+		mov AnimVagueWalk.Looping, TRUE
 		
 		LoadBPA OFFSET AnimVasFloat,	"assets\anim\vasFloat.bpa"
 		mov AnimVasFloat.Looping, TRUE
@@ -541,6 +561,7 @@ LoadResources PROC EXPORT
 		LoadBPA OFFSET AnimWmblykDead,		"assets\anim\wmblykDead.bpa"
 		mov AnimWmblykDead.Looping, TRUE
 		LoadBPA OFFSET AnimWmblykStrangle,	"assets\anim\wmblykStrangle.bpa"
+		LoadBPA OFFSET AnimWmblykTramEnter,	"assets\anim\wmblykTramEnter.bpa"
 		LoadBPA OFFSET AnimWmblykWalk,		"assets\anim\wmblykWalk.bpa"
 		mov AnimWmblykWalk.Looping, TRUE
 		
@@ -615,6 +636,9 @@ LoadResources PROC EXPORT
 		LoadBPL OFFSET MdlPlaneR,			"assets\models\planeR.bpl"
 		LoadBPL OFFSET MdlPlaneRBroken,		"assets\models\planeRBroken.bpl"
 		LoadBPL OFFSET MdlPlanks,			"assets\models\planks.bpl"
+		LoadBPL OFFSET MdlPlatformFloor,	"assets\models\platformFloor.bpl"
+		LoadBPL OFFSET MdlPlatformRoof,		"assets\models\platformRoof.bpl"
+		LoadBPL OFFSET MdlPlatformWall,		"assets\models\platformWall.bpl"
 		LoadBPL OFFSET MdlPlrAcc,			"assets\models\plrAcc.bpl"
 		LoadBPL OFFSET MdlPlrScarfStatic,	"assets\models\plrScarfStatic.bpl"
 		LoadBPL OFFSET MdlPodiumFloor,		"assets\models\podiumFloor.bpl"
@@ -637,16 +661,6 @@ LoadResources PROC EXPORT
 		LoadBPL OFFSET MdlTorlagg,			"assets\models\torlagg.bpl"
 		LoadBPL OFFSET MdlTrack,			"assets\models\track.bpl"
 		LoadBPL OFFSET MdlTrackTurn,		"assets\models\trackTurn.bpl"
-		LoadBPL OFFSET MdlTram,				"assets\models\tram.bpl"
-		LoadBPL OFFSET MdlTramD[0],			"assets\models\tramD1.bpl"
-		LoadBPL OFFSET MdlTramD[4],			"assets\models\tramD2.bpl"
-		LoadBPL OFFSET MdlTramD[8],			"assets\models\tramD3.bpl"
-		LoadBPL OFFSET MdlTramD[12],		"assets\models\tramD4.bpl"
-		LoadBPL OFFSET MdlTramDG[0],		"assets\models\tramDG1.bpl"
-		LoadBPL OFFSET MdlTramDG[4],		"assets\models\tramDG2.bpl"
-		LoadBPL OFFSET MdlTramDG[8],		"assets\models\tramDG3.bpl"
-		LoadBPL OFFSET MdlTramDG[12],		"assets\models\tramDG4.bpl"
-		LoadBPL OFFSET MdlTramG,			"assets\models\tramG.bpl"
 		LoadBPL OFFSET MdlUpFloor,			"assets\models\upFloor.bpl"
 		LoadBPL OFFSET MdlUpRoof,			"assets\models\upRoof.bpl"
 		LoadBPL OFFSET MdlUpWalls,			"assets\models\upWalls.bpl"
@@ -680,11 +694,21 @@ LoadResources PROC EXPORT
 		LoadBPM OFFSET MeshMotrya,			"assets\models\motrya.bpm"
 		LoadBPM OFFSET MeshPlrScarf,		"assets\models\plrScarf.bpm"
 		LoadBPM OFFSET MeshShilbrik,		"assets\models\shilbrik.bpm"
+		LoadBPM OFFSET MeshTram,			"assets\models\tram.bpm"
+		;LoadBPM OFFSET MeshVague,			"assets\models\vague.bpm"
 		LoadBPM OFFSET MeshVas,				"assets\models\vas.bpm"
 		LoadBPM OFFSET MeshVebra,			"assets\models\vebra.bpm"
 		LoadBPM OFFSET MeshVirdya,			"assets\models\virdya.bpm"
-		; Find head pos
 		push pbx
+		; Load vagues
+		xor pbx, pbx
+		.WHILE (pbx < SIZEOF Vagues)
+			lea pax, Vagues[pbx].Mesh
+			LoadBPM pax,	"assets\models\vague.bpm"
+			add pbx, SIZEOF Vague
+		.ENDW
+		
+		; Find head pos
 		xor pbx, pbx
 		.WHILE (pbx < MeshVirdya.V3Size)
 			mov pcx, pbx
@@ -796,6 +820,9 @@ LoadResources PROC EXPORT
 		LoadBPT OFFSET TexEBD[4],		"assets\textures\EBD2.bpt"
 		LoadBPT OFFSET TexEBD[8],		"assets\textures\EBD3.bpt"
 		LoadBPT OFFSET TexEBDShadow,	"assets\textures\EBDShadow.bpt"
+		LoadBPT OFFSET TexEye[0],		"assets\textures\eye1.bpt"
+		LoadBPT OFFSET TexEye[4],		"assets\textures\eye2.bpt"
+		LoadBPT OFFSET TexEye[8],		"assets\textures\eye3.bpt"
 		mov bpTextureClamp, FALSE
 		LoadBPT OFFSET TexFacade,		"assets\textures\facade.bpt"
 		invoke glGenTextures, 1, ADDR TexFlash
@@ -820,6 +847,7 @@ LoadResources PROC EXPORT
 		LoadBPT OFFSET TexGlyphs,		"assets\textures\glyphs.bpt"
 		LoadBPT OFFSET TexHBD,			"assets\textures\hbd.bpt"
 		LoadBPT OFFSET TexHDL,			"assets\textures\hdl.bpt"
+		LoadBPT OFFSET TexHDL[4],		"assets\textures\hdlA.bpt"
 		LoadBPT OFFSET TexHedge,		"assets\textures\hedge.bpt"
 		LoadBPT OFFSET TexIcon,			"assets\textures\icon.bpt"
 		LoadBPT OFFSET TexKoluplyk,		"assets\textures\koluplyk.bpt"
@@ -855,6 +883,7 @@ LoadResources PROC EXPORT
 		LoadBPT OFFSET TexMud,			"assets\textures\mud.bpt"
 		LoadBPT OFFSET TexMudDug,		"assets\textures\mudDug.bpt"
 		LoadBPT OFFSET TexPaper,		"assets\textures\paper.bpt"
+		LoadBPT OFFSET TexPaperVebra,	"assets\textures\paperVebra.bpt"
 		LoadBPT OFFSET TexPipe,			"assets\textures\pipe.bpt"
 		LoadBPT OFFSET TexPl[0],		"assets\textures\pl1.bpt"
 		LoadBPT OFFSET TexPl[4],		"assets\textures\pl2.bpt"
@@ -928,9 +957,11 @@ LoadResources PROC EXPORT
 		mov bpTextureClamp, TRUE
 		LoadBPT OFFSET TexTone,			"assets\textures\tone.bpt"
 		mov bpTextureClamp, FALSE
+		LoadBPT OFFSET TexTram,			"assets\textures\tram.bpt"
 		LoadBPT OFFSET TexTree,			"assets\textures\tree.bpt"
 		LoadBPT OFFSET TexTutorial,		"assets\textures\tutorial.bpt"
 		LoadBPT OFFSET TexTutorialJ,	"assets\textures\tutorialJ.bpt"
+		LoadBPT OFFSET TexVague,		"assets\textures\vague.bpt"
 		LoadBPT OFFSET TexVas,			"assets\textures\vas.bpt"
 		LoadBPT OFFSET TexVasPlane,		"assets\textures\vasPlane.bpt"
 		LoadBPT OFFSET TexVebra,		"assets\textures\vebra.bpt"
@@ -970,10 +1001,25 @@ LoadResources PROC EXPORT
 		LoadBPT OFFSET TexWmblykWait[8],"assets\textures\wmblykWait3.bpt"
 		mov bpTextureMipmaps, FALSE
 		
+		LoadBPT OFFSET TexDraw[0],		"assets\textures\drawWmblyk.bpt"
+		LoadBPT OFFSET TexDraw[4],		"assets\textures\drawKubale.bpt"
+		LoadBPT OFFSET TexDraw[8],		"assets\textures\drawEBD.bpt"
+		LoadBPT OFFSET TexDraw[12],		"assets\textures\drawVirdya.bpt"
+		LoadBPT OFFSET TexDraw[16],		"assets\textures\drawPlayer.bpt"
+		LoadBPT OFFSET TexDraw[20],		"assets\textures\drawKoluplyk.bpt"
+		LoadBPT OFFSET TexDraw[24],		"assets\textures\drawHDL.bpt"
+		LoadBPT OFFSET TexDraw[28],		"assets\textures\drawHBD.bpt"
+		LoadBPT OFFSET TexDraw[32],		"assets\textures\drawShilbrik.bpt"
+		LoadBPT OFFSET TexDraw[36],		"assets\textures\drawWBBK.bpt"
+		LoadBPT OFFSET TexDraw[40],		"assets\textures\drawVas.bpt"
 		LoadBPT OFFSET TexKey,			"assets\textures\key.bpt"
 		LoadBPT OFFSET TexLogo[0],		"assets\textures\logo1.bpt"
 		LoadBPT OFFSET TexLogo[4],		"assets\textures\logo2.bpt"
 		LoadBPT OFFSET TexNoise,		"assets\textures\noise.bpt"
+		LoadBPT OFFSET TexPlIcon[0],	"assets\textures\plIcon1.bpt"
+		LoadBPT OFFSET TexPlIcon[4],	"assets\textures\plIcon2.bpt"
+		LoadBPT OFFSET TexPlIcon[8],	"assets\textures\plIcon3.bpt"
+		LoadBPT OFFSET TexPlIcon[12],	"assets\textures\plIcon4.bpt"
 		LoadBPT OFFSET TexUIArrow,		"assets\textures\uiArrow.bpt"
 		LoadBPT OFFSET TexUICircle,		"assets\textures\uiCircle.bpt"
 		mov bpTextureFiltering, TRUE

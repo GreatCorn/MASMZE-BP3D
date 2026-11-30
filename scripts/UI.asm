@@ -11,6 +11,9 @@ ENUML
 		
 		E UI_STATE_MENU_MULTIPLAYER
 		
+		E UI_STATE_MENU_EXTRAS
+		E 	UI_STATE_MENU_EXTRA_INSPECT
+		
 		E UI_STATE_MENU_SETTINGS
 		E 	UI_STATE_MENU_SETTINGS_GRAPHICS
 		E 	UI_STATE_MENU_SETTINGS_CONTROLS
@@ -41,6 +44,7 @@ UI_SLD_T	EQU 5*UI_SCALE				; Slider tack size
 UI_TXT_H	EQU 8*UI_SCALE				; Text height
 UI_TXT_M	EQU 4*UI_SCALE				; Text margin
 
+UI_ICON_W	EQU 16*UI_SCALE
 UI_LOAD_S	EQU 48*UI_SCALE
 UI_POWERUP	EQU 48*UI_SCALE
 
@@ -52,7 +56,8 @@ ENUM	UI_NONE, \
 		UI_COMBOBOX, \
 		UI_CHECKBOX, \
 		UI_MAPPER, \
-		UI_EDIT
+		UI_EDIT, \
+		UI_ICON
 		
 ENUM	UICB_NONE, \
 		UICB_LANGUAGE, \
@@ -143,7 +148,8 @@ UIDeadTipStr		BPPtr 0
 
 UIPlush				BPEnum 0
 UIPlushPos			Vector3 <>
-UIPlushRot			REAL4 0.0
+UIPlushVel			Vector2 <>
+UIPlushRot			Vector2 <>
 UIPlushSqueak		REAL4 0.0, 0.0	; Val, velocity
 UIPlushSqueaked		BPBool FALSE
 UIPlushColor		Vector4 <1.0, 1.0, 1.0, 1.0>
@@ -198,7 +204,7 @@ UIScaleReal			REAL4 ?
 
 .CODE
 UI_DrawRectangle PROTO :DWORD, :DWORD
-UI_MouseFocus PROTO :SDWORD, :SDWORD, :BYTE
+UI_MouseFocus PROTO :SDWORD, :SDWORD, :DWORD, :DWORD, :BYTE
 UI_ShowTextPopupHint PROTO :BPPtr, :BPBool
 UI_Text PROTO :BPPtr, :SDWORD, :SDWORD, :BPEnum, :BPEnum
 
@@ -276,7 +282,12 @@ UI_Button PROC EXPORT String:BPPtr, X:SDWORD, Y:SDWORD, ButtonAlign:BPEnum
 			sub xFrom, UI_BTN_W / 2
 		.ENDIF
 	.ENDIF
-	invoke UI_MouseFocus, xFrom, Y, UIID
+	.IF (UISmallButtons)
+		mov ecx, UI_BTN_WS
+	.ELSE
+		mov ecx, UI_BTN_W
+	.ENDIF
+	invoke UI_MouseFocus, xFrom, Y, ecx, UI_BTN_H, UIID
 	
 	; Draw background rect
 	call glPushMatrix
@@ -407,7 +418,7 @@ UI_Checkbox PROC EXPORT String:BPPtr, X:SDWORD, Y:SDWORD, BoolPtr:BPPtr
 		mov UIDisabled, FALSE
 		invoke glColor4fv, OFFSET clGray
 	.ELSE
-		invoke UI_MouseFocus, X, Y, UIID
+		invoke UI_MouseFocus, X, Y, UI_BTN_W, UI_BTN_H, UIID
 		
 		.IF (UIFocus == bl)	
 			mov UIFocusType, UI_CHECKBOX
@@ -806,6 +817,59 @@ UI_EditInput PROC EXPORT Keycode:DWORD
 	ret
 UI_EditInput ENDP
 
+UI_Icon PROC EXPORT X:SDWORD, Y:SDWORD, Texture:DWORD, Overlay:DWORD
+	LOCAL boolRet:BPPtr
+	
+	inc UIID
+	
+	mov boolRet, FALSE
+	invoke UI_MouseFocus, X, Y, UI_ICON_W, UI_ICON_W, UIID
+	call glPushMatrix
+	invoke glTranslatei, X, Y, 0
+	invoke glBindTexture, GL_TEXTURE_2D, Texture
+	
+	.IF (UIDisabled)
+		invoke glColor4fv, ADDR clBlack
+	.ELSE
+		mov al, UIID
+		.IF (UIPressed == al)
+			invoke glColor4fv, ADDR clGray
+		.ELSEIF (UIFocus == al)
+			invoke glColor4fv, ADDR clLightGray
+		.ELSE
+			invoke glColor4fv, ADDR clWhite
+		.ENDIF
+	.ENDIF
+	
+	invoke UI_DrawRectangle, UI_ICON_W, UI_ICON_W
+	
+	.IF (Overlay)
+		invoke glBindTexture, GL_TEXTURE_2D, Overlay
+		invoke UI_DrawRectangle, UI_ICON_W, UI_ICON_W
+	.ENDIF
+	
+	call glPopMatrix
+	
+	.IF (UIDisabled)
+		mov UIDisabled, FALSE
+	.ELSE
+		mov al, UIID
+		.IF (UIFocus == al)
+			mov UIFocusType, UI_ICON
+		
+			.IF (InputUIConfirmT)
+				mov UIPressed, al
+			.ELSEIF (!InputUIConfirm) && (UIPressed == al)
+				mov UIPressed, 0
+				mov boolRet, TRUE
+			.ENDIF
+		.ENDIF
+	.ENDIF
+	invoke glColor4fv, OFFSET clWhite
+	mov pax, boolRet
+	ret
+UI_Icon ENDP
+
 UI_HR PROC EXPORT X:SDWORD, Y:SDWORD
 	sub X, UI_BTN_W/2
 	add Y, (UI_HR_H - UI_HR_T)/2
@@ -1017,7 +1081,7 @@ UI_Slider PROC EXPORT String:BPPtr, X:SDWORD, Y:SDWORD, ValuePtr:BPPtr
 	invoke glColor4fv, OFFSET clWhite
 	call glPopMatrix
 	
-	invoke UI_MouseFocus, xFrom, Y, bl
+	invoke UI_MouseFocus, xFrom, Y, UI_BTN_W, UI_BTN_H, bl
 	
 	.IF (UIDisabled)
 		invoke glColor4fv, OFFSET clGray
@@ -1414,10 +1478,151 @@ UI_DrawLeaderboard PROC EXPORT
 	ret
 UI_DrawLeaderboard ENDP
 
+UI_DrawMenuExtraInspect PROC EXPORT
+	LOCAL flVal:REAL4
+	
+	.IF (MazeNote & 16)
+		.IF (InputUIConfirm)
+			call UI_HandleMenuEscape
+		.ENDIF
+	.ELSE
+		mov UIID, 1
+		mov ebx, UIScreenScaled.W
+		sub ebx, UI_BTN_H + UI_BTN_M
+		invoke UI_Button, StrMenuBack, ScreenHalf.X, ebx, BP_ALIGN_CENTER
+		.IF (al)
+			call UI_HandleMenuEscape
+		.ENDIF
+		
+		.IF (UIFocus != 2)
+			.IF (InputUIConfirmT)
+				mov flVal, rv(flRandRange, f(0.9), f(1.1))
+				fld UIPlushSqueak[4]
+				fadd f(0.5)
+				fstp UIPlushSqueak[4]
+				fld UIPlushSqueak[0]
+				fmul f(2)
+				fadd flVal
+				fstp flVal
+				invoke alSourcef, SndSqueak, AL_PITCH, flVal
+				invoke alSourcePlay, SndSqueak
+			.ENDIF
+			.IF (InputUIConfirm)
+				fld InputLook.Y
+				fmul deltaUnscaled
+				fmul f(64)
+				fadd UIPlushVel.X
+				fstp UIPlushVel.X
+				fld InputLook.X
+				fmul deltaUnscaled
+				fmul f(64)
+				fadd UIPlushVel.Y
+				fstp UIPlushVel.Y
+				invoke bpSetMouseMode, ADDR FMain, BP_MOUSE_MODE_LOCKED
+			.ELSE
+				invoke bpSetMouseMode, ADDR FMain, BP_MOUSE_MODE_VISIBLE
+			.ENDIF
+		.ENDIF
+		
+		invoke Vector2Lerp, ADDR UIPlushVel, ADDR Vector2Zero, deltaTime
+		invoke Vector2Add, ADDR UIPlushRot, ADDR UIPlushVel
+		
+		fld UIPlushRot.X
+		fmul D2R
+		fcos
+		fchs
+		fmul f(0.2)
+		fstp UIPlushPos.Y
+	.ENDIF
+	ret
+UI_DrawMenuExtraInspect ENDP
+
+UI_DrawMenuExtras PROC EXPORT
+	LOCAL xFrom:SDWORD
+	
+	UI_MENU_EXTRAS_WIDTH	EQU UI_ICON_W*7 + UI_BTN_M*6
+	UI_MENU_EXTRAS_HEIGHT	EQU UI_ICON_W*4 + UI_BTN_M*3 + UI_HR_H + UI_BTN_H
+	
+	mov eax, ScreenHalf.X
+	sub eax, UI_MENU_EXTRAS_WIDTH/2
+	mov xFrom, eax
+	
+	mov ebx, ScreenHalf.Y
+	sub ebx, UI_MENU_EXTRAS_HEIGHT/2
+	
+	invoke glEnable, GL_BLEND
+	invoke glBlendFunc, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA
+	push xFrom
+	uiNoteNum = 0
+	mov UIShadow, TRUE
+	REPEAT 18
+		IF uiNoteNum LE 6
+			.IF !(MazeCollectibles & 1 shl uiNoteNum)
+				mov UIDisabled, TRUE
+			.ENDIF
+			invoke UI_Icon, xFrom, ebx, TexPaper, 0
+			.IF (pax)
+				mov MazeNote, uiNoteNum+1 or 16
+				mov UIState, UI_STATE_MENU_EXTRA_INSPECT
+			.ENDIF
+			uiNoteNumStr CATSTR <'>,%(uiNoteNum+1),<'>
+			invoke UI_Text, s(uiNoteNumStr), xFrom, ebx, 0, 0
+		ELSEIF uiNoteNum LE 17
+			.IF !(MazeCollectibles & 1 shl uiNoteNum)
+				mov UIDisabled, TRUE
+			.ENDIF
+			invoke UI_Icon, xFrom, ebx, TexPaperVebra, TexDraw[(uiNoteNum-7)*4]
+			.IF (pax)
+				mov MazeNote, uiNoteNum-7 or 48
+				mov UIState, UI_STATE_MENU_EXTRA_INSPECT
+			.ENDIF
+		ENDIF
+		add xFrom, UI_ICON_W + UI_BTN_M
+		uiNoteNum = uiNoteNum + 1
+		IF ((uiNoteNum MOD 7) EQ 0)
+			pop xFrom
+			push xFrom
+			add ebx, UI_ICON_W + UI_BTN_M
+		ENDIF
+	ENDM
+	pop xFrom
+	add ebx, UI_ICON_W + UI_BTN_M
+	uiNoteNum = MAZE_COLLECTIBLE_PLUSHIES
+	REPEAT 4
+		.IF !(MazeCollectibles & 1 shl (uiNoteNum))
+			mov UIDisabled, TRUE
+		.ENDIF
+		invoke UI_Icon, xFrom, ebx, TexPlIcon[(uiNoteNum-MAZE_COLLECTIBLE_PLUSHIES)*4], 0
+		.IF (pax)
+			mov UIPlush, uiNoteNum-MAZE_COLLECTIBLE_PLUSHIES+1
+			invoke Vector3Set, ADDR UIPlushPos, 0, f(-0.2), f(-0.5)
+			invoke Vector2Set, OFFSET UIPlushSqueak, 0, 0
+			invoke Vector2Copy, ADDR UIPlushVel, ADDR Vector2Zero
+			invoke Vector2Copy, ADDR UIPlushRot, ADDR Vector2Zero
+			mov UIPlushColor.W, FLT_1
+			mov UIState, UI_STATE_MENU_EXTRA_INSPECT
+		.ENDIF
+		add xFrom, UI_ICON_W + UI_BTN_M
+		uiNoteNum = uiNoteNum + 1
+	ENDM
+	mov UIShadow, FALSE
+	invoke glDisable, GL_BLEND
+	add ebx, UI_ICON_W
+	
+	invoke UI_HR, ScreenHalf.X, ebx
+	add ebx, UI_HR_H
+	
+	invoke UI_Button, StrMenuBack, ScreenHalf.X, ebx, BP_ALIGN_CENTER
+	.IF (al)
+		call UI_HandleMenuEscape
+	.ENDIF
+	ret
+UI_DrawMenuExtras ENDP
+
 UI_DrawMenuMain PROC EXPORT
 	LOCAL pcbBuffer:DWORD 
 	
-	UI_MENU_MAIN_HEIGHT	EQU 16*UI_SCALE + UI_BTN_H*5 + UI_BTN_M*5 + UI_HR_H
+	UI_MENU_MAIN_HEIGHT	EQU 16*UI_SCALE + UI_BTN_H*6 + UI_BTN_M*6 + UI_HR_H
 	mov ebx, ScreenHalf.Y
 	sub ebx, UI_MENU_MAIN_HEIGHT/2
 	
@@ -1482,8 +1687,14 @@ UI_DrawMenuMain PROC EXPORT
 		.IF !(GameTips & GAME_TIP_MULTIPLAYER)
 			mov UIPopupMenu, UIPP_MULTIPLAYER
 			or GameTips, GAME_TIP_MULTIPLAYER
-			invoke Settings_SaveEnum, ADDR SettingsRegGameTips, ADDR GameTips
+			invoke Settings_SaveEnum, ADDR SettingsRegGameTips, ADDR GameTips, 1
 		.ENDIF
+	.ENDIF
+	add ebx, UI_BTN_H + UI_BTN_M
+	
+	invoke UI_Button, StrMenuExtras, ScreenHalf.X, ebx, BP_ALIGN_CENTER
+	.IF (al)
+		mov UIState, UI_STATE_MENU_EXTRAS
 	.ENDIF
 	add ebx, UI_BTN_H + UI_BTN_M
 	
@@ -1533,11 +1744,11 @@ UI_DrawMenuMain PROC EXPORT
 		mov UIFade, UI_FADE_IN
 		mov UIFadeVal, FLT_1
 		mov GameState, GAME_STATE_GAME
-		ret
+		retn
 	uiMenuExit:
 		invoke bpDestroyForm, ADDR FMain
 		mov UIFadeCallback, 0
-		ret
+		retn
 UI_DrawMenuMain ENDP
 
 UI_DrawMenuMultiplayer PROC EXPORT
@@ -1665,8 +1876,8 @@ UI_DrawMenuMultiplayer PROC EXPORT
 UI_DrawMenuMultiplayer ENDP
 
 UI_DrawMenuPause PROC EXPORT
-	UI_MENU_PAUSE_HEIGHT	EQU UI_BTN_H*4 + UI_BTN_M*3
-	UI_MENU_PAUSE_HEIGHTM	EQU UI_BTN_H*3 + UI_BTN_M*2
+	UI_MENU_PAUSE_HEIGHT	EQU UI_BTN_H*5 + UI_BTN_M*4
+	UI_MENU_PAUSE_HEIGHTM	EQU UI_BTN_H*4 + UI_BTN_M*3
 	
 	mov ebx, ScreenHalf.Y
 	.IF (NetSock)
@@ -1684,15 +1895,23 @@ UI_DrawMenuPause PROC EXPORT
 	.ENDIF
 	add ebx, UI_BTN_H + UI_BTN_M
 	
+	invoke UI_Button, StrMenuExtras, ScreenHalf.X, ebx, BP_ALIGN_CENTER
+	.IF (al)
+		mov UIState, UI_STATE_MENU_EXTRAS
+	.ENDIF
+	add ebx, UI_BTN_H + UI_BTN_M
+	
 	invoke UI_Button, StrMenuSettings, ScreenHalf.X, ebx, BP_ALIGN_CENTER
 	.IF (al)
 		mov UIState, UI_STATE_MENU_SETTINGS
 	.ENDIF
 	add ebx, UI_BTN_H + UI_BTN_M
 	
-	bpMEM32 UITextPopupY, f(%UI_BTN_M)
-	bpMPM UITextPopupStr, StrLayerNumber
-	mov UITextPopupSmall, FALSE
+	.IF (GameState != GAME_STATE_LOBBY)
+		bpMEM32 UITextPopupY, f(%UI_BTN_M)
+		bpMPM UITextPopupStr, StrLayerNumber
+		mov UITextPopupSmall, FALSE
+	.ENDIF
 	
 	.IF (NetSock)
 		invoke UI_Button, StrMenuDisconnect, ScreenHalf.X, ebx, BP_ALIGN_CENTER
@@ -2525,7 +2744,7 @@ UI_DrawMenuSettingsGraphicsGamma PROC EXPORT
 			invoke Settings_Save, OFFSET SettingsIniGraphics
 			mov UIState, UI_STATE_MENU_MAIN
 			or GameTips, GAME_TIP_GAMMA_DISC
-			invoke Settings_SaveEnum, ADDR SettingsRegGameTips, ADDR GameTips
+			invoke Settings_SaveEnum, ADDR SettingsRegGameTips, ADDR GameTips, 1
 		.ENDIF
 	.ENDIF
 	ret
@@ -2570,7 +2789,7 @@ UI_DrawPopupMenu PROC EXPORT
 			invoke UI_Button, StrMenuYes, edx, ebx, BP_ALIGN_LEFT
 			.IF (al)
 				mov UIFade, UI_FADE_OUT
-				mov UIFadeCallback, OFFSET uiExitFaded
+				mov UIFadeCallback, OFFSET MenuInit
 				mov UIFadeVal, 0
 				mov deltaScale, 0
 				mov UIState, UI_STATE_FADING
@@ -2799,13 +3018,6 @@ UI_DrawPopupMenu PROC EXPORT
 			
 	ENDSW
 	ret
-	
-	uiExitFaded:
-		;invoke bpDestroyForm, ADDR FMain
-		;mov UIFadeCallback, 0
-		call MenuInit
-		ret
-	ret
 UI_DrawPopupMenu ENDP
 
 UI_DrawPlayers PROC EXPORT
@@ -2915,13 +3127,20 @@ UI_HandleMenuEscape PROC EXPORT
 			mov UIFadeVal, FLT_1
 		.ENDIF
 	.ELSEIF (MazeNote & 16)
-		bpMEM32 deltaScale, f(1)
 		mov MazeNote, 0
+		.IF (UIState == UI_STATE_MENU_EXTRA_INSPECT)
+			mov UIState, UI_STATE_MENU_EXTRAS
+		.ELSE
+			bpMEM32 deltaScale, f(1)
+		.ENDIF
 	.ELSEIF (UIState == UI_STATE_GAME) && !(MazeMotryaHedge)
 		vinvoke PauseGame, TRUE
 		invoke bpSetMouseMode, ADDR FMain, BP_MOUSE_MODE_VISIBLE
 		
 		mov UIState, UI_STATE_MENU_PAUSE
+	.ELSEIF (UIState == UI_STATE_MENU_EXTRA_INSPECT)
+		mov UIPlush, 0
+		mov UIState, UI_STATE_MENU_EXTRAS
 	.ELSEIF (UIState >= UI_STATE_MENU_SETTINGS_CONTROLS_BINDINGS)
 		mov UIState, UI_STATE_MENU_SETTINGS_CONTROLS
 	.ELSEIF (UIState >= UI_STATE_MENU_SETTINGS_GRAPHICS_EFFECTS)
@@ -2958,22 +3177,18 @@ UI_HandleMenuEscape PROC EXPORT
 	ret
 UI_HandleMenuEscape ENDP
 
-UI_MouseFocus PROC EXPORT X:SDWORD, Y:SDWORD, ID:BYTE
+UI_MouseFocus PROC EXPORT X:SDWORD, Y:SDWORD, W:DWORD, H:DWORD, ID:BYTE
 	.IF !(UIPressed)
 		.IF (UIPopupMenu) && (ID < 128)
 			ret
 		.ENDIF
 		.IF (InputLook.X) || (InputLook.Y)
 			mov eax, X
-			.IF (UISmallButtons)
-				add eax, UI_BTN_WS
-			.ELSE
-				add eax, UI_BTN_W
-			.ENDIF
+			add eax, W
 			invoke intInRange, UIMouseScaled.X, X, eax
 			mov cl, al
 			mov eax, Y
-			add eax, UI_BTN_H
+			add eax, H
 			invoke intInRange, UIMouseScaled.Y, Y, eax
 			and al, cl
 			mov cl, ID
@@ -3091,7 +3306,7 @@ UI_Draw PROC EXPORT
 			fsin
 			fmul
 			fmul f(0.01)
-			fadd f(0.3)
+			fadd f(0.64)
 			fstp flVal
 			
 			invoke glColor3f, flVal, flVal, flVal
@@ -3118,7 +3333,32 @@ UI_Draw PROC EXPORT
 			invoke glColor3fv, OFFSET clWhite
 			call glPopMatrix
 		.ENDIF
-				
+		
+		; Gamma
+		.IF !(SettingsGraphicsGammaBypass)
+			invoke FX_DrawGamma, SettingsGraphicsGamma
+		.ENDIF
+			
+		; White save fade
+		.IF (UIWhiteFadeVal)
+			invoke glEnable, GL_BLEND
+			invoke glBlendFunc, GL_ONE, GL_ONE
+			invoke glBindTexture, GL_TEXTURE_2D, 0
+			invoke glColor3f, UIWhiteFadeVal, UIWhiteFadeVal, UIWhiteFadeVal
+			invoke glCallList, ScreenQuad
+			invoke glColor3fv, OFFSET clWhite
+			invoke glDisable, GL_BLEND
+		.ENDIF
+		; Noise
+		.IF (SettingsGraphicsNoise)
+			invoke glBindTexture, GL_TEXTURE_2D, TexNoise
+			invoke FX_DrawNoise, f(0.3)
+			.IF (MazeState == MAZE_STATE_ASCEND) || \
+			(MazeState == MAZE_STATE_WASTELAND)
+				invoke FX_DrawNoise, MazeAscendNoise
+				invoke FX_DrawNoise, MazeAscendNoise
+			.ENDIF
+		.ENDIF		
 		; Vignette
 		.IF (SettingsGraphicsVignette)
 			invoke glEnable, GL_BLEND
@@ -3160,6 +3400,7 @@ UI_Draw PROC EXPORT
 			invoke glDisable, GL_BLEND
 		.ENDIF
 		
+		
 		; Motrya
 		.IF (MazeMotrya == MAZE_MOTRYA_UI)
 			call glPushMatrix
@@ -3190,27 +3431,6 @@ UI_Draw PROC EXPORT
 			invoke glMatrixMode, GL_MODELVIEW
 			call glPopMatrix
 		.ENDIF
-		
-		; Gamma
-		.IF !(SettingsGraphicsGammaBypass)
-			invoke FX_DrawGamma, SettingsGraphicsGamma
-		.ENDIF
-			
-		; White save fade
-		.IF (UIWhiteFadeVal)
-			invoke glEnable, GL_BLEND
-			invoke glBlendFunc, GL_ONE, GL_ONE
-			invoke glBindTexture, GL_TEXTURE_2D, 0
-			invoke glColor3f, UIWhiteFadeVal, UIWhiteFadeVal, UIWhiteFadeVal
-			invoke glCallList, ScreenQuad
-			invoke glColor3fv, OFFSET clWhite
-			invoke glDisable, GL_BLEND
-		.ENDIF
-		; Noise
-		.IF (SettingsGraphicsNoise)
-			invoke glBindTexture, GL_TEXTURE_2D, TexNoise
-			call FX_DrawNoise
-		.ENDIF
 			
 		.IF (SettingsGraphicsAfterimage)
 			call FX_PushAfterimage
@@ -3224,10 +3444,7 @@ UI_Draw PROC EXPORT
 		|| (PlrState == PLAYER_STATE_INTRO_OUTSKIRTS) \
 		|| (PlrState == PLAYER_STATE_INTRO_WOODS)
 			invoke glBindTexture, GL_TEXTURE_2D, TexRain
-			push FXNoiseAmplitude
-			bpMEM32 FXNoiseAmplitude, f(0.1)
-			call FX_DrawNoise
-			pop FXNoiseAmplitude
+			invoke FX_DrawNoise, f(0.1)
 		.ENDIF
 	.ENDIF
 	
@@ -3358,8 +3575,10 @@ UI_Draw PROC EXPORT
 	
 	; Plushie
 	.IF (UIPlush)
-		invoke glEnable, GL_ALPHA_TEST
-			
+		.IF (UIState == UI_STATE_MENU_EXTRA_INSPECT)
+			invoke UI_DrawFullscreen, f(0.5)
+		.ENDIF
+		
 		call glPushMatrix
 		invoke glMatrixMode, GL_PROJECTION
 		call glPushMatrix
@@ -3368,6 +3587,13 @@ UI_Draw PROC EXPORT
 		invoke glMatrixMode, GL_MODELVIEW
 		call glLoadIdentity
 		
+		invoke glPushAttrib, GL_ENABLE_BIT or GL_LIGHTING_BIT
+		Vector3Push CamLightPos
+		invoke Vector3Copy, ADDR CamLightPos, ADDR Vector3Zero
+		invoke glLightfv, GL_LIGHT0, GL_POSITION, ADDR CamLightPos
+		Vector3Pop CamLightPos
+		
+		invoke glEnable, GL_ALPHA_TEST
 		invoke glEnable, GL_LIGHTING
 		invoke glEnable, GL_DEPTH_TEST
 		invoke glDepthMask, GL_TRUE
@@ -3376,8 +3602,8 @@ UI_Draw PROC EXPORT
 		invoke glColorMask, GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE
 		
 		invoke glTranslate3fv, ADDR UIPlushPos
-		invoke glRotatef, UIPlushRot, 0, FLT_1, 0
-		invoke glRotatef, UIPlushPos.Z, 0, 0, FLT_1
+		invoke glRotate2fv, ADDR UIPlushRot
+		;invoke glRotatef, UIPlushPos.Z, 0, 0, FLT_1
 		fld1
 		fadd UIPlushSqueak
 		fstp flVal
@@ -3392,7 +3618,6 @@ UI_Draw PROC EXPORT
 		shl pbx, 2
 		invoke glBindTexture, GL_TEXTURE_2D, TexPl[pbx]
 		invoke glCallList, MdlPl[pbx]
-		
 		invoke glEnable, GL_BLEND
 		invoke glBlendFunc, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA
 		invoke glMaterialfv, GL_FRONT, GL_AMBIENT_AND_DIFFUSE, ADDR UIPlushColor
@@ -3406,11 +3631,7 @@ UI_Draw PROC EXPORT
 		invoke glDepthFunc, GL_LEQUAL
 		
 		invoke glDepthMask, GL_FALSE
-		invoke glDisable, GL_DEPTH_TEST
-		invoke glDisable, GL_LIGHTING
-		invoke glDisable, GL_BLEND
-		invoke glMaterialfv, GL_FRONT, GL_AMBIENT, ADDR clAmbient
-		invoke glMaterialfv, GL_FRONT, GL_DIFFUSE, ADDR clWhite
+		invoke glPopAttrib
 		
 		
 		invoke glMatrixMode, GL_PROJECTION
@@ -3479,7 +3700,8 @@ UI_Draw PROC EXPORT
 	; Menu background darkening frame
 	.IF (UIState != UI_STATE_GAME) && \
 	((UIState != UI_STATE_MENU_SETTINGS_GRAPHICS_GAMMA) || \
-	(GameState == GAME_STATE_MENU))
+	(GameState == GAME_STATE_MENU)) && \
+	(UIState != UI_STATE_MENU_EXTRA_INSPECT) 
 		invoke UI_DrawFullscreen, f(0.5)
 	.ENDIF
 	
@@ -3501,35 +3723,67 @@ UI_Draw PROC EXPORT
 		invoke glTranslatei, eax, ecx, 0
 		invoke glScalef, f(%UI_NOTE), f(%UI_NOTE), f(1)
 		invoke glEnable, GL_ALPHA_TEST
-		invoke glBindTexture, GL_TEXTURE_2D, TexPaper
+		.IF (MazeNote & 32)
+			invoke glBindTexture, GL_TEXTURE_2D, TexPaperVebra
+		.ELSE
+			invoke glBindTexture, GL_TEXTURE_2D, TexPaper
+		.ENDIF
 		invoke glCallList, ScreenQuad
 		invoke glDisable, GL_ALPHA_TEST
+		
+		movzx pax, MazeNote
+		.IF (pax & 32)
+			and pax, 1111b
+			;dec pax
+			invoke glBindTexture, GL_TEXTURE_2D, TexDraw[pax*4]
+			invoke glEnable, GL_BLEND
+			invoke glBlendFunc, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA
+			invoke glScalef, f(0.33333333), f(0.33333333), f(1)
+			invoke glTranslatef, f(1), f(2), 0
+			invoke glCallList, ScreenQuad
+			invoke glDisable, GL_BLEND
+		.ENDIF
 		call glPopMatrix
 		
 		invoke glColor3fv, OFFSET clBlack
 		movzx pax, MazeNote
 		and pax, not 16
+		.IF (pax & 32)
+			inc pax
+			mov pcx, OFFSET StrNoteVebra1
+			and pax, not 32
+			;inc pax
+		.ELSE
+			mov pcx, OFFSET StrNote1
+		.ENDIF
 		dec pax
 		shl pax, BPPtrShift
-		add pax, OFFSET StrNote1
+		add pax, pcx
 		pop pcx
-		add ecx, UI_BTN_H
 		mov edx, ScreenHalf.X
 		sub edx, UI_NOTE/3 - 4*UI_SCALE
+		.IF (MazeNote & 32)
+			add ecx, UI_BTN_M
+			add edx, UI_BTN_M
+		.ELSE
+			add ecx, UI_BTN_H
+		.ENDIF
 		invoke UI_Text, BPPtr PTR [pax], edx, ecx, 0, 0
 		invoke glColor3fv, OFFSET clWhite
 		
-		mov UIShadow, TRUE
-		.IF (SettingsGraphicsUIScale != FLT_1)
-			call glPushMatrix
-			invoke glTranslatei, UIScreenScaled.X, UIScreenScaled.Y, 0
+		.IF (UIState != UI_STATE_MENU_EXTRA_INSPECT)
+			mov UIShadow, TRUE
+			.IF (SettingsGraphicsUIScale != FLT_1)
+				call glPushMatrix
+				invoke glTranslatei, UIScreenScaled.X, UIScreenScaled.Y, 0
+			.ENDIF
+			invoke UI_TextInput, StrCCClose, IBMenu, JBMenu, UI_BTN_M, \
+			UI_BTN_M, 0, 0
+			.IF (SettingsGraphicsUIScale != FLT_1)
+				call glPopMatrix
+			.ENDIF	
+			mov UIShadow, FALSE
 		.ENDIF
-		invoke UI_TextInput, StrCCClose, IBMenu, JBMenu, UI_BTN_M, UI_BTN_M, \
-		0, 0
-		.IF (SettingsGraphicsUIScale != FLT_1)
-			call glPopMatrix
-		.ENDIF	
-		mov UIShadow, FALSE
 	.ENDIF
 	
 	.IF (InputPlayers) && (NetSock) && (PlrState != PLAYER_STATE_LEADERBOARD)
@@ -3624,7 +3878,8 @@ UI_Draw PROC EXPORT
 		; Input hint subtitles
 		SWITCH UISubtitlesStr
 			CASE StrCCCheckpoint, StrCCElevator, StrCCEnding, StrCCSaveErase, \
-			StrCCShop, StrCCPowerupReplace, StrCCAirlock
+			StrCCShop, StrCCPowerupReplace, StrCCAirlock, StrCCTram, \
+			StrCCTramExit
 				invoke UI_TextInput, UISubtitlesStr, IBConfirm, JBConfirm, \
 				ScreenHalf.X, ecx, BP_ALIGN_CENTER, BP_ALIGN_CENTER
 			CASE StrCCFightBack, StrNetCCSwitch
@@ -3687,6 +3942,10 @@ UI_Draw PROC EXPORT
 			call UI_DrawMenuMain
 		CASE UI_STATE_MENU_MULTIPLAYER
 			call UI_DrawMenuMultiplayer
+		CASE UI_STATE_MENU_EXTRAS
+			call UI_DrawMenuExtras
+		CASE UI_STATE_MENU_EXTRA_INSPECT
+			call UI_DrawMenuExtraInspect
 		CASE UI_STATE_MENU_SETTINGS
 			call UI_DrawMenuSettings
 		CASE UI_STATE_MENU_SETTINGS_CONTROLS
@@ -4043,40 +4302,50 @@ UI_Process PROC EXPORT
 	.ENDIF
 	
 	.IF (UIPlush)
-		fld UIPlushRot
-		fabs
-		fmul f(0.04)
-		fmul deltaTime
-		fadd deltaTime
+		.IF (UIState == UI_STATE_MENU_EXTRA_INSPECT)
+			fld deltaUnscaled
+		.ELSE
+			fld deltaTime
+		.ENDIF
+		fmul f(10)
 		fstp flVal
-		mov UIPlushRot, rv(flLerp, UIPlushRot, f(20), flVal)
-		mov UIPlushPos.Z, rv(flLerp, UIPlushPos.Z, f(-0.4), flVal)
-		
 		invoke DampedSpring, ADDR UIPlushSqueak[4], UIPlushSqueak[0], 0, \
-		f(2.0), f(0.9), delta10
+		f(2.0), f(0.9), flVal
 		fld UIPlushSqueak[4]
-		fmul delta10
+		fmul flVal
 		fadd UIPlushSqueak
 		fstp UIPlushSqueak
 		
-		fcmp UIPlushRot, f(15)
-		.IF (!Carry?) && !(UIPlushSqueaked)
-			mov UIPlushSqueaked, TRUE
-			bpMEM32 UIPlushSqueak[4], f(0.5)
-			invoke alSourcePlay, SndSqueak
-		.ENDIF
-		
-		fcmp UIPlushRot, f(17.9)
-		.IF (!Carry?)
-			fld f(19.9)
-			fsub UIPlushRot
-			fmul f(0.5)
-			fstp UIPlushColor.W
-		.ENDIF
-		
-		fcmp UIPlushRot, f(19.9)
-		.IF (!Carry?)
-			mov UIPlush, 0
+		.IF (UIState != UI_STATE_MENU_EXTRA_INSPECT)
+			fld UIPlushRot.Y
+			fabs
+			fmul f(0.04)
+			fmul deltaTime
+			fadd deltaTime
+			fstp flVal
+			mov UIPlushRot.Y, rv(flLerp, UIPlushRot.Y, f(20), flVal)
+			mov UIPlushPos.Z, rv(flLerp, UIPlushPos.Z, f(-0.4), flVal)
+			
+			fcmp UIPlushRot.Y, f(15)
+			.IF (!Carry?) && !(UIPlushSqueaked)
+				mov UIPlushSqueaked, TRUE
+				bpMEM32 UIPlushSqueak[4], f(0.5)
+				invoke alSourcef, SndSqueak, AL_PITCH, FLT_1
+				invoke alSourcePlay, SndSqueak
+			.ENDIF
+			
+			fcmp UIPlushRot.Y, f(17.9)
+			.IF (!Carry?)
+				fld f(19.9)
+				fsub UIPlushRot.Y
+				fmul f(0.5)
+				fstp UIPlushColor.W
+			.ENDIF
+			
+			fcmp UIPlushRot.Y, f(19.9)
+			.IF (!Carry?)
+				mov UIPlush, 0
+			.ENDIF
 		.ENDIF
 	.ENDIF
 	
@@ -4115,11 +4384,11 @@ UI_Process PROC EXPORT
 		.ELSEIF (UIMenuSplash == 3)
 			mov UIFadeCallback, 0
 		.ENDIF
-		ret
+		retn
 		
 	uiMenuLogoGamma:
 		mov UIState, UI_STATE_MENU_SETTINGS_GRAPHICS_GAMMA
-		ret
+		retn
 UI_Process ENDP
 
 UI_Resize PROC EXPORT

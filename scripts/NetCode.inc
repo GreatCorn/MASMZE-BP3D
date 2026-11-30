@@ -1,5 +1,5 @@
 ; Net message codes (1-byte header)
-ENUML 127
+ENUML 24
 	;	Request player ID and list
 	;	Player:	NetPlayer (without PlayerID and SockOnServ)
 	E NET_PLAYERS_REQUEST
@@ -93,6 +93,10 @@ NetMazeElements STRUCT
 	MazeShop			BYTE ?
 	MazeSlam			BYTE ?
 	MazeTeleport		BYTE ?
+	MazeTram			BYTE ?
+	MazeTramPos			Vector3 <?,?,?>
+	MazeTramRot			REAL4 ?
+	MazeTramSpeed		REAL4 ?
 NetMazeElements ENDS
 
 ; bunch of garbage gotta clean it
@@ -118,6 +122,7 @@ NetMazeEntities STRUCT	; was 163
 	KubaleRot			REAL4 ?
 	Shilbrik			BYTE ?
 	ShilbrikCellT		Vector2 <?,?>
+	ShilbrikCrawling	BPBool ?
 	ShilbrikPatience	REAL4 ?
 	ShilbrikPos			Vector3 <?,?,?>
 	ShilbrikRot			REAL4 ?

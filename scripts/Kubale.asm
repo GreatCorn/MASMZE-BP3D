@@ -47,12 +47,6 @@ Kubale_Spawn PROC EXPORT State:BPEnum
 			mov KubaleRaycast, TRUE
 		.ENDIF
 		
-		mov KubaleAnimPlr.FrameType, BPA_FRAME_VERTEX	; Init animator
-		mov KubaleAnimPlr.Mesh, OFFSET MeshKubale
-		mov KubaleAnimPlr.MeshUseNormals, TRUE
-		invoke bpAnimPlay, ADDR KubaleAnimPlr, ADDR AnimKubaleMove
-		bpMEM32 KubaleAnimPlr.Speed, f(2)
-		
 		print "active, at "
 		Vector32DPrint KubalePos
 	.ENDIF
@@ -60,6 +54,17 @@ Kubale_Spawn PROC EXPORT State:BPEnum
 	ret
 Kubale_Spawn ENDP
 
+
+Kubale_Create PROC EXPORT
+	mov KubaleAppeared, FALSE
+	
+	mov KubaleAnimPlr.FrameType, BPA_FRAME_VERTEX	; Init animator
+	mov KubaleAnimPlr.Mesh, OFFSET MeshKubale
+	mov KubaleAnimPlr.MeshUseNormals, TRUE
+	invoke bpAnimPlay, ADDR KubaleAnimPlr, ADDR AnimKubaleMove
+	bpMEM32 KubaleAnimPlr.Speed, f(2)
+	ret
+Kubale_Create ENDP
 
 Kubale_Draw	PROC EXPORT
 	.IF (Kubale == KUBALE_ACTIVE)
@@ -76,6 +81,22 @@ Kubale_Draw ENDP
 Kubale_Process PROC EXPORT
 	LOCAL dist:REAL4, flVal:REAL4, blocked:BPBool, invisible:BPBool
 	LOCAL dot:Vector3, plr:DWORD
+	
+	;   Fucking cocksucker blocks the thread I don't fucking know where it's
+	; undebuggable holy fucking shit
+	;   I fucking hate you Kubale I hate your ass
+	.IF (NetSock)
+		xor pax, pax
+		.WHILE (pax < SIZEOF NetPlayers)
+			.IF (NetPlayersV[pbx].PlrState == PLAYER_STATE_GAME)
+				jmp kubaleProcess
+			.ENDIF
+			add pax, SIZEOF NetPlayerLocal
+		.ENDW
+		; Get fucked idiot
+		ret
+	.ENDIF
+	kubaleProcess:
 	
 	.IF (Kubale == KUBALE_EVENT)
 		; KubaleRot is state val (timer)
@@ -132,9 +153,9 @@ Kubale_Process PROC EXPORT
 			.WHILE (pbx < SIZEOF NetPlayers)
 				.IF (NetPlayers[pbx].PlayerID != -1) \
 				&& (NetPlayersVL[pbx].Visible & NET_VISIBLE_GLOBAL)
-					invoke Maze_Raycast, ADDR KubalePos, \
+					invoke Maze_Raycast, OFFSET KubalePos, \
 					ADDR NetPlayersV[pbx].Position, FALSE
-					.IF (!al)
+					.IF (!pax)
 						mov blocked, FALSE
 						.BREAK
 					.ENDIF
@@ -143,8 +164,9 @@ Kubale_Process PROC EXPORT
 			.ENDW
 			pop pbx
 		.ELSE
-			invoke Maze_Raycast, ADDR KubalePos, ADDR CamPosL, FALSE
-			mov blocked, al
+			.IF !(rv(Maze_Raycast, OFFSET KubalePos, OFFSET CamPosL, FALSE))
+				mov blocked, FALSE
+			.ENDIF
 		.ENDIF
 		
 		mov invisible, TRUE
@@ -155,8 +177,8 @@ Kubale_Process PROC EXPORT
 				.WHILE (pbx < SIZEOF NetPlayers)
 					.IF (NetPlayers[pbx].PlayerID != -1) \
 					&& (NetPlayersVL[pbx].Visible & NET_VISIBLE_GLOBAL)
-						invoke Net_PlayerDot, ADDR KubalePos
-						fcmp eax, KubaleDot
+						mov flVal, rv(Net_PlayerDot, OFFSET KubalePos)
+						fcmp flVal, KubaleDot
 						.IF (!Carry?)
 							mov invisible, FALSE
 							.BREAK
@@ -188,7 +210,7 @@ Kubale_Process PROC EXPORT
 				invoke SndSetPos, SndKubale, ADDR KubalePos
 				
 				fld dist
-				fmul f(0.2)
+				fmul f(0.1)
 				fadd f(10)
 				fmul deltaTime
 				fstp flVal
@@ -282,7 +304,7 @@ Kubale_Process PROC EXPORT
 		
 		mov pax, SIZEOF TexKubaleV shr 2
 		mov KubaleInkblot, rv(nRand, pax)
-		shl KubaleInkblot, 2
+		shl KubaleInkblot, 2	; *4
 		invoke SndSetGain, ADDR SndKubaleV, KubaleVision
 		
 		; Do action trigger stuff
@@ -321,7 +343,7 @@ Kubale_Process PROC EXPORT
 		.ENDIF
 		
 		; Kubale needs nerfing maybe
-		;IFDEF KUBALE_TELEPORT
+		IFDEF KUBALE_TELEPORT
 		; Teleport if far enough away
 		fcmp dist, f(256)
 		.IF (!Carry?)
@@ -347,7 +369,7 @@ Kubale_Process PROC EXPORT
 				dec al
 			.ENDW
 		.ENDIF
-		;ENDIF
+		ENDIF
 	.ENDIF
 	ret
 Kubale_Process ENDP

@@ -74,12 +74,14 @@ SettingsIni2f		DB "2.0", 0
 SettingsIni1f		DB "1.0", 0
 SettingsIni0n5f		DB "0.5", 0
 SettingsIniEnUS		DB "en_US.bplang", 0
+SettingsIniNone		DB "_", 0
 SettingsIniFalse	DB "false", 0
 SettingsIniTrue		DB "true", 0
 
 SettingsLangPath	DB ".\lang\*", 0
 LANGOFFSET			EQU SIZEOF SettingsLangPath - 2
 
+SettingsRegCollectibles	DB "Collectibles", 0
 SettingsRegCompass		DB "Compass", 0
 SettingsRegComplete		DB "Complete", 0
 SettingsRegCurCompass	DB "CurCompass", 0
@@ -164,6 +166,9 @@ Settings_CheckSave PROC EXPORT
 	NULL, ADDR MazeHedge, ADDR pcbData
 	
 	mov pcbData, 4
+	invoke RegQueryValueExA, SettingsRegistry, ADDR SettingsRegCollectibles, 0,\
+	NULL, ADDR MazeCollectibles, ADDR pcbData
+	
 	invoke RegQueryValueExA, SettingsRegistry, ADDR SettingsRegCurLayer, 0, \
 	NULL, ADDR pcbVal, ADDR pcbData
 	.IF (eax != ERROR_SUCCESS)	; Load temporary progress
@@ -452,8 +457,11 @@ Settings_Load PROC EXPORT IniSection:BPPtr
 		; ----- MISC -----
 		; Language
 		invoke GetPrivateProfileString, ADDR SettingsIniMisc, \
-		ADDR SettingsIniLanguage, ADDR SettingsIniEnUS, \
+		ADDR SettingsIniLanguage, ADDR SettingsIniNone, \
 		ADDR SettingsMiscLanguage, 255, ADDR SettingsIniPathAbs
+		.IF (SettingsMiscLanguage[0] == '_')
+			call Settings_PickLanguage
+		.ENDIF
 		invoke Settings_SetOption, OFFSET SettingsMiscLanguage
 		
 		; Camera bobbing
@@ -627,6 +635,85 @@ Settings_LoadGame PROC EXPORT
 	ENDIF
 	ret
 Settings_LoadGame ENDP
+
+Settings_PickLanguage PROC EXPORT
+	LOCAL lang:LANGID, dwBytesRead:DWORD ; Needed for old WinAPI
+	LOCAL fFind:WIN32_FIND_DATAA, hFind:BPPtr, langStr[32]:BYTE, hFile:BPPtr
+	LOCAL idStr[8]:BYTE, found:BPBool
+	invoke GetUserDefaultUILanguage
+	mov lang, ax
+	
+	mov found, FALSE
+	
+	print str$(eax), 13, 10
+	
+	invoke FindFirstFile, OFFSET SettingsLangPath, ADDR fFind
+	mov hFind, pax
+	
+	settingsLangEnum:
+	.IF !(fFind.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+		invoke RtlZeroMemory, ADDR langStr, 32
+		
+		; Insert dir path before filename
+		invoke RtlMoveMemory, ADDR fFind.cFileName + LANGOFFSET,
+		ADDR fFind.cFileName, MAX_PATH - LANGOFFSET
+		invoke RtlMoveMemory, ADDR fFind.cFileName,
+		OFFSET SettingsLangPath, LANGOFFSET
+		
+		print ADDR fFind.cFileName, 9
+		
+		invoke CreateFile, ADDR fFind.cFileName, GENERIC_READ, \
+		FILE_SHARE_READ, 0, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, 0
+		mov hFile, pax
+		
+		invoke ReadFile, hFile, ADDR langStr, 32, ADDR dwBytesRead, 0
+		invoke CloseHandle, hFile
+		
+		; Find beginning of str and format so that we can read
+		xor pax, pax
+		xor pcx, pcx
+		xor pdx, pdx
+		.WHILE (pax < 32)
+			.IF (langStr[pax] == 13) || (langStr[pax] == 10)
+				.IF (pcx == 2)
+					mov langStr[pax], 0
+				.ELSE
+					mov pcx, 1
+				.ENDIF
+			.ELSEIF (pcx == 1)
+				mov pcx, 2
+				mov pdx, pax
+			.ENDIF
+			inc pax
+		.ENDW
+		pushad
+		print ADDR langStr[pdx], 13, 10
+		popad
+		
+		invoke StrToInt, ADDR langStr[pdx]
+		.IF (lang == ax)
+			print str$(eax), 13, 10
+			invoke StrLength, ADDR fFind.cFileName
+			invoke RtlMoveMemory, ADDR SettingsMiscLanguage, \
+			ADDR fFind.cFileName[LANGOFFSET], pax
+			
+			mov found, TRUE
+			jmp settingsLangFinish
+		.ENDIF
+	.ENDIF
+	invoke FindNextFile, hFind, ADDR fFind
+	cmp pax, 0
+	jne settingsLangEnum
+	
+	settingsLangFinish:
+	invoke FindClose, hFind
+	
+	.IF !(found)
+		invoke RtlMoveMemory, ADDR SettingsMiscLanguage, ADDR SettingsIniEnUS, \
+		SIZEOF SettingsIniEnUS
+	.ENDIF
+	ret
+Settings_PickLanguage ENDP
 
 Settings_Save PROC EXPORT IniSection:BPPtr	
 	mov SettingsChanged, FALSE
@@ -873,12 +960,13 @@ Settings_SaveBindings PROC EXPORT
 	ret
 Settings_SaveBindings ENDP
 
-Settings_SaveEnum PROC EXPORT ValStr:BPPtr, ValPtr:BPPtr
+Settings_SaveEnum PROC EXPORT ValStr:BPPtr, ValPtr:BPPtr, ValSize:BPPtr
 	IFDEF SAVEGAME_REG
 	invoke RegCreateKeyExA, HKEY_CURRENT_USER, ADDR SettingsRegPath, 0, NULL, \
 	REG_OPTION_NON_VOLATILE, KEY_WRITE, NULL, ADDR SettingsRegistry, NULL
 	
-	invoke RegSetValueExA, SettingsRegistry, ValStr, 0, REG_BINARY, ValPtr, 1
+	invoke RegSetValueExA, SettingsRegistry, ValStr, 0, REG_BINARY, ValPtr, \
+	ValSize
 	
 	invoke RegCloseKey, SettingsRegistry
 	ENDIF
@@ -902,6 +990,8 @@ Settings_SaveGame PROC EXPORT Temporary:BPBool
 			mov bVal, al
 			invoke RegSetValueExA, SettingsRegistry,ADDR SettingsRegCurCompass,\
 			0, REG_BINARY, ADDR bVal, 1
+		.ELSE
+			invoke RegDeleteValueA, SettingsRegistry, ADDR SettingsRegCurCompass
 		.ENDIF
 		
 		invoke RegSetValueExA, SettingsRegistry, ADDR SettingsRegCurGlyphs, 0, \
@@ -1018,6 +1108,7 @@ Settings_SetOption PROC EXPORT OptionPtr:BPPtr
 		mov KubaleAnimPlr.Interpolation, al
 		mov MotryaAnimPlr.Interpolation, al
 		mov ShilbrikAnimPlr.Interpolation, al
+		mov TramAnimPlr.Interpolation, cl
 		mov VebraAnimPlr.Interpolation, cl
 		mov VirdyaAnimPlr.Interpolation, al
 		mov WmblykAnimPlr.Interpolation, al
@@ -1026,6 +1117,12 @@ Settings_SetOption PROC EXPORT OptionPtr:BPPtr
 		.WHILE (pcx < SIZEOF NetPlayersAnim)
 			mov NetPlayersAnim[pcx].Interpolation, al
 			add pcx, SIZEOF BPAnimPlayer
+		.ENDW
+		
+		xor pcx, pcx
+		.WHILE (pcx < SIZEOF Vagues)
+			mov Vagues[pcx].AnimPlr.Interpolation, al
+			add pcx, SIZEOF Vague
 		.ENDW
 	.ELSEIF (OptionPtr == OFFSET SettingsGraphicsMSAA)
 		print "graphics/msaa", 13, 10

@@ -8,6 +8,7 @@ ENUM \
 
 .DATA
 HDL			BPEnum HDL_NONE
+HDLAlt		BPBool FALSE
 HDLAnimPlr	BPAnimPlayer <>
 HDLAttackTimer	REAL4 0.0
 HDLCell		Vector2 <>
@@ -96,6 +97,9 @@ HDL_Alert PROC EXPORT PosPtr:BPPtr, Amplitude:REAL4
 HDL_Alert ENDP
 
 HDL_Solve PROC EXPORT PosPtr:BPPtr
+	.IF (NetSock) && !(NetHosting)
+		ret
+	.ENDIF
 	invoke Vector32DCopy, ADDR HDLTarget, PosPtr
 	print "HDL solving to "
 	Vector32DPrint HDLTarget
@@ -125,17 +129,16 @@ HDL_Solve PROC EXPORT PosPtr:BPPtr
 HDL_Solve ENDP
 
 HDL_Spawn PROC EXPORT State:BPEnum
+	.IF (HDLMazeMap)
+		invoke bpFree, bpDefHeap, 0, HDLMazeMap
+		mov HDLMazeMap, 0
+	.ENDIF
+	.IF (HDLStack)
+		invoke HSFree, HDLStack
+		mov HDLStack, 0
+	.ENDIF
 	mbm HDL, State
 	.IF (State == HDL_NONE)
-		.IF (HDLMazeMap)
-			invoke bpFree, bpDefHeap, 0, HDLMazeMap
-			mov HDLMazeMap, 0
-		.ENDIF
-		.IF (HDLStack)
-			invoke HSFree, HDLStack
-			mov HDLStack, 0
-		.ENDIF
-		
 		invoke SndSetGain, SndWmblykB, f(1)
 		invoke alSourcef, SndWmblykB, AL_PITCH, f(1)
 		invoke alSourceStop, SndWmblykB
@@ -157,6 +160,12 @@ HDL_Spawn PROC EXPORT State:BPEnum
 		invoke SndSetGain, SndWmblykB, f(2)
 		invoke alSourcef, SndWmblykB, AL_PITCH, f(0.5)
 		invoke alSourcePlay, SndWmblykB
+		
+		.IF (rv(nRandLocal, 2, OFFSET MazeSeed))
+			mov HDLAlt, TRUE
+		.ELSE
+			mov HDLAlt, FALSE
+		.ENDIF
 	.ENDIF
 	ret
 HDL_Spawn ENDP
@@ -175,7 +184,12 @@ HDL_Draw PROC EXPORT
 			mov eax, f(0.9)
 		.ENDIF
 		invoke glScalef, eax, f(0.9), f(0.9)	; idiot
-		invoke glBindTexture, GL_TEXTURE_2D, TexHDL
+		.IF (HDLAlt)
+			mov eax, TexHDL[4]
+		.ELSE
+			mov eax, TexHDL
+		.ENDIF
+		invoke glBindTexture, GL_TEXTURE_2D, eax
 		invoke bpDrawMesh, ADDR MeshHDL
 		.IF (HDLMirror)
 			invoke glCullFace, GL_BACK
@@ -309,25 +323,27 @@ HDL_Process PROC EXPORT
 		fcmp v3Val.Y, f(0.2)
 		.IF (Carry?)
 			; Reverse stack combing
-			mov pax, HDLStack
-			mov pcx, HDLStackPtr
-			.IF !(v3Val.X) && (pcx < BPPtr PTR [pax])
-				mov pax, HDLStack
-				add pax, HDLStackPtr
-				bpMPM HDLCellNext.X, BPPtr PTR [pax]
-				bpMPM HDLCellNext.Y, BPPtr PTR [pax+SIZEOF BPPtr]
-				bpMEM32 HDLCloseT.X, HDLCellNext.X
-				shl HDLCloseT.X, 1
-				inc HDLCloseT.X
-				bpMEM32 HDLCloseT.Z, HDLCellNext.Y
-				shl HDLCloseT.Z, 1
-				inc HDLCloseT.Z
-				invoke Vector32DF, ADDR HDLCloseT
-				add HDLStackPtr, SIZEOF BPPtr*2
-				print "Moving to "
-				Vector32DPrint HDLCloseT
-			.ELSE
+			.IF (v3Val.X)
 				HDL_Arrive
+			.ELSEIF !(NetSock) || (NetHosting)
+				mov pax, HDLStack
+				mov pcx, HDLStackPtr
+				.IF (pcx < BPPtr PTR [pax])
+					mov pax, HDLStack
+					add pax, HDLStackPtr
+					bpMPM HDLCellNext.X, BPPtr PTR [pax]
+					bpMPM HDLCellNext.Y, BPPtr PTR [pax+SIZEOF BPPtr]
+					bpMEM32 HDLCloseT.X, HDLCellNext.X
+					shl HDLCloseT.X, 1
+					inc HDLCloseT.X
+					bpMEM32 HDLCloseT.Z, HDLCellNext.Y
+					shl HDLCloseT.Z, 1
+					inc HDLCloseT.Z
+					invoke Vector32DF, ADDR HDLCloseT
+					add HDLStackPtr, SIZEOF BPPtr*2
+					print "Moving to "
+					Vector32DPrint HDLCloseT
+				.ENDIF
 			.ENDIF
 		.ENDIF
 	.ELSEIF (HDL == HDL_ATTACK)
@@ -357,12 +373,14 @@ HDL_Process PROC EXPORT
 		.IF (Carry?)
 			mov HDLSpeed, 0
 		.ELSE
-			fld v3Val.Y
+			;fld v3Val.Y
 			.IF (HDL == HDL_SEARCH) || (HDL == HDL_RUSH)
-				fmul f(0.4)
-				fadd f(1.8)
+				;fmul f(0.4)
+				;fadd f(1.8)
+				fld f(8)
 			.ELSE
-				fmul f(0.6)
+				;fmul f(0.6)
+				fld f(2)
 			.ENDIF
 			fstp v3Val.Y
 			mov HDLSpeed, rv(flLerp, HDLSpeed, v3Val.Y, deltaTime)
@@ -506,7 +524,7 @@ HDL_Process PROC EXPORT
 								invoke SndSetPos, SndHurt, ADDR HDLPos
 								invoke alSourcePlay, SndHurt
 								
-								bpMEM32 NetSound, SndHurt
+								mov NetSound, OFFSET SndHurt
 								invoke Vector32DCopy,ADDR NetSoundPos,ADDR CamPos
 								invoke Net_FormSend, NET_SOUND, NetSock
 								

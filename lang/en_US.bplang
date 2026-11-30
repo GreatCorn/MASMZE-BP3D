@@ -1,5 +1,5 @@
 ENGLISH
-ENGLISH
+1033
 font\
 LOADING...
 LOADING ANIMATIONS...
@@ -14,6 +14,7 @@ Are you sure?#This may overwrite#your progress.
 MASMZE-3D IS PAUSED
 RESUME
 MULTIPLAYER
+ARTIFACTS
 SETTINGS
 QUIT
 Really quit?#Game progress#might be saved.
@@ -113,6 +114,13 @@ A GAME WRITTEN IN X86 ASSEMBLY#WITH MASM32 AND OPENGL
 LAYER ___
 GAME OVER.
 PRESS _  TO PRESS
+I REMEMBER EVERYTHING.
+IT SMELLS BURNT HERE.
+THE AIR TASTES METALLIC.
+DUST CLINGS TO THE WALLS.
+NOBODY IS PRESENT.
+THE WALLS ARE SILENT.
+THE DARKNESS IS STILL.
 PRESS _  TO PROCEED
 _  - CLOSE
 PICKED UP COMPASS.
@@ -186,6 +194,8 @@ LIFE OWETH NO ANSWER.
 DO I?
 REALITY CONTORTS, FRACTURES EMERGE.
 TIME SHIFTS, CONTROL SLIPS AWAY.
+PRESS _  TO GET ON
+PRESS _  TO GET OFF
 THE CYCLE PERSEVERETH.
 THY BRETHREN LINGER WITHIN.
 WILDERING ENERGY IMPEDES THEE.
@@ -203,6 +213,17 @@ THE GLYPHS, I AM#BEGINNING TO#UNDERSTAND THEM. I#MAY BE ABLE TO#DECIPHER THE MEA
 SANCTA VITA.#HAVE I FOUND THE#ANSWERS I SOUGHT? OR#WILL I REJECT IT AND#RECOMMENCE MY SEARCH?#THE EVER-SILENT ABYSS#SPEAKS A TACIT #STATEMENT.#I HAVE DOOMED MYSELF.#THE LENIENCY OF THE#PROGENITRESS BRINGS#ME ONLY DISFAVOR.##I MISS MY HOME.
 ENDLESS. INEXACT.#EVERPRESENT.#BEYOND SUBJECTIVITY,#YET STILL SO VAPID.#IMPRUDENT BE BROUGHT#TO REASON.#WHEN TIME IS LOST,#BEGOTTEN BE A NEW#CONCEPT.#I HAVE BEEN DECEIVED.#I HAVE BEEN#RIDICULED.##LAUDED BE OUR FEAR#AS A HOPE FOR SENSE.
 AZ POHEHBET MYOLIC#OKKLQS SANCTA VITA.##SGORT AZA NA SYXNE#SYY NE ESMOVETU#SHOMBOM,#TAKVO ONEM AZA#ESMOVETY HOMBET NA#TRUMB K YERHENY#M O T R E,##DA SANTITSY YGA#DA ESMOVAYU ADRAST.
+WMBLYK#Contrary to surface-#level behavioral#stems, aggressive as a#way of a defense#mechanism. Doesn't#reach corners when#roaming. Doesn't like#the camera.#Etymological origin is#a greeting with the#response of korovai.
+KUBALE#The result of "the#transferring act of#Kubale" (is now#considered a felony in#at least three states).#Remains completely#rigid when observed,#relentlessly#aggressive otherwise.#The mask is a part of#its body.
+EBLODRYN#The emerging tentacles#used to prey prove to#be part of a larger#entity. The secreted#liquid swiftly#corrodes most#infrastructure#materials. Prefers not#to touch the ground.##ego v.u shl kmupl..
+VIRDYA#Contemns sin and the#associated glyphs,#revealing an#underlying system of#its distribution among#entities. Keeps#distance and defends#itself using#psychokinetic powers.#Can be subdued if#overwhelmed.
+YEZHIK#Is the protagonist of#many scriptures, yet#is not what it claims#to be or what was#claimed by others to#be of it. Is able to#serve as a means to#manifest sin into#referential physical#containers under the#associated glyphs.#Cannot exist unbound.
+KOLUPLYK#Strives to spread the#bourgeois-capitalist#influence across the#abyss and establish a#monopolistic market#that treats sin as a#transactional driver#of commerce. For some#reason also desires to#make lowbrow family#comedy movies.
+HUENDUL#Blind; the rods#protruding from its#back serve as sensory#devices to detect#sound and aid spatial#awareness. The#incision on its torso#is used for feeding,#while the one on its#face is for defecation.
+HUENBERGONDEL#Scriptures describe it#as highly intelligent,#yet choosing to remain#in its silent,#mechanical state.#When conscious, it is#capable of speech#(abstract quotes) as#well as having#paralytic psychic#abilities.
+SHILBRIK#Described as coming#from "another abyss"#(???). Docile unless#provoked. Seems to#like to spectate, but#will attempt to flee#if observed. The many#eyes on its body allow#it to have a#360-degree overview of#its surroundings.
+WEBUBYCHKO#Scriptures diverge in#its definition.#Extremely aggressive,#relentlessly pursuing#prey. Capable of#ramming through many#hard materials. The#mask is nailed to its#face with its horns#and secured with a#lock. Can't be bound.
+VASYLKO#Seems to be a remnant#of a self-defined#scriptor from the#mund. Either induces#hallucinations or#doesn't abide by the#rules of space.#Scriptures report#amnesia after contact.#May be related to#Shnurpshik (?).
 JOINED
 LEFT
 FINISHED

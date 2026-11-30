@@ -213,7 +213,8 @@ EBD_Process PROC EXPORT
 		.IF !(GameTips & GAME_TIP_CROUCH)
 			vinvoke UI_ShowSubtitles, StrCCCrouch, UISubDur
 			or GameTips, GAME_TIP_CROUCH
-			vinvoke Settings_SaveEnum,OFFSET SettingsRegGameTips,OFFSET GameTips
+			vinvoke Settings_SaveEnum, OFFSET SettingsRegGameTips, \
+			OFFSET GameTips, 1
 		.ENDIF
 		
 		fcmp dist, f(0.6)

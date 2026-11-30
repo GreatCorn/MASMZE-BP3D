@@ -186,6 +186,37 @@ MazeAirlockPos		Vector2 MAZE_AIRLOCKS_MAX DUP (<?,?>)
 MazeAirlockState	BPBool MAZE_AIRLOCKS_MAX DUP (FALSE)
 MazeAirlockVertical	BPBool MAZE_AIRLOCKS_MAX DUP (?)
 
+MAZE_COLLECTIBLE_NOTE1		EQU 1 shl 0
+MAZE_COLLECTIBLE_NOTE2		EQU 1 shl 1
+MAZE_COLLECTIBLE_NOTE3		EQU 1 shl 2
+MAZE_COLLECTIBLE_NOTE4		EQU 1 shl 3
+MAZE_COLLECTIBLE_NOTE5		EQU 1 shl 4
+MAZE_COLLECTIBLE_NOTE6		EQU 1 shl 5
+MAZE_COLLECTIBLE_NOTE7		EQU 1 shl 6
+MAZE_COLLECTIBLE_NOTEV1		EQU 1 shl 7
+MAZE_COLLECTIBLE_NOTEV2		EQU 1 shl 8
+MAZE_COLLECTIBLE_NOTEV3		EQU 1 shl 9
+MAZE_COLLECTIBLE_NOTEV4		EQU 1 shl 10
+MAZE_COLLECTIBLE_NOTEV5		EQU 1 shl 11
+MAZE_COLLECTIBLE_NOTEV6		EQU 1 shl 12
+MAZE_COLLECTIBLE_NOTEV7		EQU 1 shl 13
+MAZE_COLLECTIBLE_NOTEV8		EQU 1 shl 14
+MAZE_COLLECTIBLE_NOTEV9		EQU 1 shl 15
+MAZE_COLLECTIBLE_NOTEV10	EQU 1 shl 16
+MAZE_COLLECTIBLE_NOTEV11	EQU 1 shl 17
+MAZE_COLLECTIBLE_PLUSH1		EQU 1 shl 28
+MAZE_COLLECTIBLE_PLUSH2		EQU 1 shl 29
+MAZE_COLLECTIBLE_PLUSH3		EQU 1 shl 30
+MAZE_COLLECTIBLE_PLUSH4		EQU 1 shl 31
+MAZE_COLLECTIBLE_NOTES		EQU 0
+MAZE_COLLECTIBLE_NOTESV		EQU 7
+MAZE_COLLECTIBLE_PLUSHIES	EQU 24
+MazeCollectibles	DWORD 0
+
+MazeAscend			BPEnum 0
+MazeAscendDoor		BPBool FALSE
+MazeAscendNoise		REAL4 0.0
+
 MazeCroa			BPEnum 0
 MazeCroaColor		Vector4 <>
 MazeCroaLight		Vector3 <>
@@ -227,6 +258,7 @@ MazePowerupPos	Vector3 <>
 MazePowerupRot	REAL4 0.0
 
 MazeHedge		BPEnum 00000000b
+MazeHedgePodium	Vector4 <>
 MazeHedgeVal	REAL4 0.0
 
 MazeKeyPos		Vector3 <>		; Key position
@@ -265,19 +297,24 @@ MazeTeleportPos1	Vector3 <>		; First tele position
 MazeTeleportPos2	Vector3 <>		; Second tele position
 MazeTeleportRot		REAL4 0.0		; Teleporter rotation for animating
 
+MAZE_TRAM_RODE_WMBLYK	EQU 1
+MAZE_TRAM_RODE_VIRDYA	EQU 2
+
 MazeTram		BPEnum MAZE_TRAM_NONE; Tram state
-MazeTramDoors	DWORD 99		; Tram doors list to draw
 MazeTramArea	DWORD 0, 0		; The area (X from, X to) that the rails occupy
-MazeTramRot		DWORD 8, 0		; Tram direction (rotations[]) and REAL4 rot
-MazeTramPlr		BPEnum 0		; Tram player state
+MazeTramDoors	BPBool FALSE	; Doors are open
+MazeTramRot		REAL4 0.0, 0.0	; Tram rotation shown and target
+MazeTramPlrPos	Vector3 <>
+MazeTramPlrPosL	Vector3 <>
 MazeTramPos		Vector3 <>		; Tram position
+MazeTramRode	BYTE 00000000b
 MazeTramSpeed	REAL4 0.0		; Tram speed to accelerate
-MazeTramSnd		DWORD 0			; Tram announcement sound index
-MazeTramWait	REAL4 0.0		; Tram wait at stop timer
+MazeTramTimer	REAL4 0.0		; Tram wait at stop timer
 
 MazeShop		BPBool FALSE
 MazeShopTimer	REAL4 0.0
 
+MazeTrenchAfter	BPBool FALSE	; Maze generated after trench 
 MazeTrenchTimer	REAL4 0.0
 
 MazeVasPos		Vector3 <>
@@ -294,6 +331,7 @@ MazePartSmoke	ParticleSystem <>
 
 KoluplykAnimPlr	BPAnimPlayer <>
 MotryaAnimPlr	BPAnimPlayer <>
+TramAnimPlr		BPAnimPlayer <>
 VasAnimPlr		BPAnimPlayer <>
 
 .DATA?
@@ -363,7 +401,7 @@ Maze_ApplyChanges PROC EXPORT
 		sub pax, SIZEOF MazeChange
 		mov pcx, MazeChanges[pbx+pax].CellOffset	; Cell offset
 		add pcx, Maze
-		mov dl, MazeChanges[pbx+pax].CellVal	; Val
+		mov dl, MazeChanges[pbx+pax].CellVal		; Val
 		mov BYTE PTR [pcx], dl
 	.ENDW
 	ret
@@ -468,7 +506,13 @@ Maze_CheckPattern PROC EXPORT PtrnPtr:BPPtr, X:SDWORD, Y:SDWORD
 			invoke bp2DArrayGetOffset, ebx, posY, ptrnSize.X, 1
 			add pax, PtrnPtr
 			mov al, BYTE PTR [pax]
-			.IF (al != 11111111b)	; skip
+			mov ah, al
+			and ah, MAZE_CELL_PROPS
+			.IF (ah == MAZE_PROP_IMPASSABLE)
+				pop pbx
+				mov pax, FALSE
+				ret
+			.ELSEIF (al != 11111111b)	; skip
 				and al, 11b
 				
 				.IF (al != cell)
@@ -513,6 +557,7 @@ Maze_CollectItem PROC EXPORT Item:BYTE, Sock:DWORD
 		vinvoke UI_ShowSubtitles, StrCCCompass, UISubDur
 		
 		invoke alSourcePlay, SndMistake
+		invoke Net_ScoreAdd, 200
 	.ELSEIF (Item == MAZE_ITEM_GLYPHS)
 		mov PlrGlyphs, 7
 		mov PlrGlyphsInMaze, 0
@@ -522,12 +567,14 @@ Maze_CollectItem PROC EXPORT Item:BYTE, Sock:DWORD
 		mov UIWhiteFadeVal, FLT_1
 		
 		invoke alSourcePlay, SndMistake
+		invoke Net_ScoreAdd, 500
 	.ELSEIF (Item == MAZE_ITEM_KEY)
 		mov MazeLocked, MAZE_LOCK_UNLOCKED
 		vinvoke UI_ShowSubtitles, StrCCKey, UISubDur
 		invoke SndSetPos, SndKey, ADDR MazeKeyPos
 		invoke alSourcePlay, SndKey
 		vinvoke HDL_Alert, OFFSET MazeKeyPos, f(2)
+		invoke Net_ScoreAdd, 500
 	.ENDIF
 	
 	.IF (NetSock) && (Sock)
@@ -709,7 +756,7 @@ Maze_CollideLayout PROC EXPORT PosPtr:BPPtr, Radius:REAL4, Props:BPBool
 								vinvoke UI_ShowSubtitles, StrCCCrouch, UISubDur
 								or GameTips, GAME_TIP_CROUCH
 								vinvoke Settings_SaveEnum, \
-								OFFSET SettingsRegGameTips, OFFSET GameTips
+								OFFSET SettingsRegGameTips, OFFSET GameTips, 1
 							.ENDIF
 							
 							fcmp PlrCrouch, f(0.4)
@@ -725,7 +772,7 @@ Maze_CollideLayout PROC EXPORT PosPtr:BPPtr, Radius:REAL4, Props:BPBool
 							.ELSE
 								jmp mazeColLayCrevice
 							.ENDIF
-						.ELSE
+						.ELSEIF !(Props & 128)
 							mazeColLayCrevice:
 							fld f(2)
 							fadd Radius
@@ -756,6 +803,14 @@ Maze_CollideLayout PROC EXPORT PosPtr:BPPtr, Radius:REAL4, Props:BPBool
 					.ENDIF
 					
 					and al, BYTE PTR not MAZE_CELL_PROPS
+				.ELSEIF (MazeTram)
+					push pax
+					mov eax, colPos.X
+					.IF (eax > MazeTramArea[0]) && (eax <= MazeTramArea[4])
+						invoke Maze_Collide, PosPtr, Radius, worldPos.X, \
+						worldPos.Z, MAZE_CELL_PASSTOP
+					.ENDIF
+					pop pax
 				.ENDIF
 				invoke Maze_Collide, PosPtr, Radius, worldPos.X, worldPos.Z, al
 				mov eax, colPos.X
@@ -855,6 +910,8 @@ Maze_CollideLayout PROC EXPORT PosPtr:BPPtr, Radius:REAL4, Props:BPBool
 					fstp worldPos.X
 				.ENDIF
 				
+				or cl, MAZE_CELL_PASSTOP or MAZE_CELL_PASSLEFT
+				
 				fcmp flVal, f(0.08)
 				.IF (Carry?)
 					mov al, cl
@@ -869,6 +926,22 @@ Maze_CollideLayout PROC EXPORT PosPtr:BPPtr, Radius:REAL4, Props:BPBool
 		pop pbx
 	.ENDIF
 	
+	.IF (MazeState == MAZE_STATE_HEDGE)
+		mov pcx, PosPtr
+		.IF (vrv(Maze_OnHedgePodium, pcx))
+			.IF (pcx == OFFSET CamPos)
+				bpMEM32 PlrHeightOffset, f(0.1)
+				mov PlrStepPtr, OFFSET SndStep
+				ret
+			.ELSE
+				bpMEM32 REAL4 PTR [pcx+4], f(0.1)
+				ret
+			.ENDIF
+		.ENDIF
+		.IF (pcx != OFFSET CamPos)
+			mov REAL4 PTR [pcx+4], 0
+		.ENDIF
+	.ENDIF
 	ret
 Maze_CollideLayout ENDP
 
@@ -901,7 +974,7 @@ Maze_DrawCheck PROC EXPORT
 	.ELSE
 		xor eax, eax
 	.ENDIF
-	vinvoke Maze_DrawDoor, eax
+	vinvoke Maze_DrawDoor, eax, FALSE
 	call glPopMatrix
 	
 	; Draw TONE
@@ -1060,7 +1133,7 @@ Maze_DrawLayout PROC EXPORT
 		mov edx, Boundaries.Y
 		mov Pos.Y, edx
 		.WHILE (SDWORD PTR edx < Boundaries.W)
-			.IF (rv(Maze_InRange, Pos.X, Pos.Y))
+			.IF (rv(Maze_InRange, Pos.X, Pos.Y))			
 				mov cellSpecial, 0
 				
 				call glPushMatrix
@@ -1069,6 +1142,27 @@ Maze_DrawLayout PROC EXPORT
 				shl Pos.Y, 1
 				invoke glTranslatei, Pos.X, 0, Pos.Y
 				Vector2Pop Pos
+				
+				.IF (MazeTram) && (rv(intInRange, Pos.X, MazeTramArea[0], MazeTramArea[4]))
+					mov ecx, Pos.X
+					.IF (ecx == MazeTramArea[0]) || (ecx == MazeTramArea[4])
+						invoke glBindTexture, GL_TEXTURE_2D, MazeCurFloor
+						invoke glCallList, MdlPlatformFloor
+						invoke glBindTexture, GL_TEXTURE_2D, MazeCurRoof
+						invoke glCallList, MdlPlatformRoof
+						invoke glBindTexture, GL_TEXTURE_2D, MazeCurWall
+						invoke glCallList, MdlPlatformWall
+						
+						invoke Maze_GetCellI, Pos.X, Pos.Y
+						mov cell, al
+						jmp mazeDrawLayoutWalls
+					.ENDIF
+					inc Pos.Y
+					mov edx, Pos.Y
+					
+					call glPopMatrix
+					.CONTINUE
+				.ENDIF
 				
 				; Explicit hedge stuff
 				push pbx
@@ -1238,6 +1332,7 @@ Maze_DrawLayout PROC EXPORT
 					.ENDIF
 				.ENDIF
 				
+				mazeDrawLayoutWalls:
 				mov ecx, MazeEntranceCell
 				.IF (Pos.Y == 0) && (Pos.X == ecx)	; Draw entrance door
 					invoke glCallList, MdlDoorwayM			
@@ -1901,6 +1996,7 @@ Maze_GetRandomPos PROC EXPORT PosPtr:BPPtr, Occupy:BPBool
 	fstp REAL4 PTR [pax]
 	fild pos.Y
 	fstp REAL4 PTR [pax+8]
+	mov REAL4 PTR [pax+4], 0
 	ret
 Maze_GetRandomPos ENDP
 
@@ -1915,35 +2011,33 @@ Maze_InRange PROC EXPORT X:SDWORD, Y:SDWORD
 	ret
 Maze_InRange ENDP
 
-Maze_OnHedgePodium PROC EXPORT PosPtr:BPPtr
-	LOCAL v2Val:Vector2
+Maze_LateProcess PROC EXPORT
+	LOCAL v3Val:Vector3
 	
+	.IF (MazeTram) && (PlrState == PLAYER_STATE_TRAM)
+		vinvoke Vector32DCopy, ADDR v3Val, OFFSET CamPos
+		vinvoke Vector32DSub, ADDR v3Val, OFFSET CamPosP
+		invoke Rotate2DPoint, ADDR v3Val, MazeTramRot, FALSE
+		invoke Vector32DAdd, ADDR MazeTramPlrPos, ADDR v3Val
+		vinvoke Collide_RectangleOut, OFFSET MazeTramPlrPos, \
+		OFFSET Vector3Zero, f(0.7), f(6.1)
+		
+		invoke Vector32DLerp, ADDR MazeTramPlrPosL, ADDR MazeTramPlrPos, delta20
+		invoke Vector32DCopy, ADDR v3Val, ADDR MazeTramPlrPosL
+		invoke Rotate2DPoint, ADDR v3Val, MazeTramRot, FALSE
+		invoke Vector32DAdd, ADDR v3Val, ADDR MazeTramPos
+		bpMEM32 PlrHeightOffset, f(0.4)
+		vinvoke Plr_Teleport, v3Val.X, v3Val.Z
+	.ENDIF
+	ret
+Maze_LateProcess ENDP
+
+;   Kinda obsolete, as was integrated into Maze_CollideLayout
+Maze_OnHedgePodium PROC EXPORT PosPtr:BPPtr
 	mov pcx, PosPtr
 	
-	mov eax, MazeSize[0]
-	shr eax, 1
-	sub eax, 2
-	shl eax, 1
-	mov v2Val.X, eax
-	fild v2Val.X
-	fstp v2Val.X
-	add eax, 6
-	mov v2Val.Y, eax
-	fild v2Val.Y
-	fstp v2Val.Y
-	.IF (vrv(flInRange, REAL4 PTR [pcx], v2Val.X, v2Val.Y))
-		mov eax, MazeSize[4]
-		shr eax, 1
-		sub eax, 2
-		shl eax, 1
-		mov v2Val.X, eax
-		fild v2Val.X
-		fstp v2Val.X
-		add eax, 6
-		mov v2Val.Y, eax
-		fild v2Val.Y
-		fstp v2Val.Y
-		.IF (vrv(flInRange, REAL4 PTR [pcx+8], v2Val.X, v2Val.Y))
+	.IF (rv(flInRange, REAL4 PTR [pcx], MazeHedgePodium.X, MazeHedgePodium.Z))
+		.IF (rv(flInRange, REAL4 PTR [pcx+8], MazeHedgePodium.Y, MazeHedgePodium.W))
 			mov pax, TRUE
 			ret
 		.ENDIF
@@ -2119,10 +2213,12 @@ Maze_ProcessState PROC EXPORT
 	.ELSEIF (MazeState == MAZE_STATE_HEDGE)
 		mov PlrStepPtr, OFFSET SndStepDirt
 		bpMEM32 FogDensity, f(0.2)
-		
-		.IF (vrv(Maze_OnHedgePodium, OFFSET CamPos))
-			bpMEM32 PlrHeightOffset, f(0.1)
-			mov PlrStepPtr, OFFSET SndStep
+		.IF (Wmblyk)
+			.IF (vrv(Maze_OnHedgePodium, OFFSET WmblykPos))
+				bpMEM32 WmblykPos.Y, f(0.1)
+			.ELSE
+				mov WmblykPos.Y, 0
+			.ENDIF
 		.ENDIF
 	.ELSEIF (MazeState == MAZE_STATE_TRENCH)
 		mov flVal, vrv(Vector32DDistanceSqr, OFFSET CamPos, OFFSET MazeVasPos)
@@ -2213,9 +2309,12 @@ Maze_ProcessState PROC EXPORT
 			fstp MazeCheckPos.Y
 			
 			.IF (UIFade != UI_FADE_OUT)
+				.IF (UIFadeVal == FLT_1)
+					jmp mazeFadedOut
+				.ENDIF
 				mov UIFade, UI_FADE_OUT
 				mov UIFadeVal, 0
-				mov UIFadeCallback, OFFSET mazeFadedOut
+				;mov UIFadeCallback, OFFSET mazeFadedOut
 				mov MazeStateCallback, 0
 			.ENDIF
 		.ENDIF
@@ -2367,7 +2466,7 @@ Maze_ProcessState PROC EXPORT
 				mov PlrState, PLAYER_STATE_INTRO_TEXT3
 				or GameComplete, GAME_COMPLETE_CROA
 				vinvoke Settings_SaveEnum, OFFSET SettingsRegComplete, \
-				OFFSET GameComplete
+				OFFSET GameComplete, 1
 			.ENDIF
 		.ENDIF
 		
@@ -2380,6 +2479,262 @@ Maze_ProcessState PROC EXPORT
 		;invoke Vector3Copy, ADDR v3Val, ADDR clSky
 		;invoke Vector3Lerp, ADDR v3Val, ADDR clBlack, flVal
 		;invoke glFogfv, GL_FOG_COLOR, ADDR v3Val
+	.ELSEIF (MazeState == MAZE_STATE_ASCEND)
+		.IF (MazeAscend == 0)
+			dec MazeLayer
+			invoke IntToStr, StrLayerNumPtr, MazeLayer, TRUE
+			vinvoke UI_ShowTextPopup, StrLayerNumber, UISubDur
+			call Plr_Reset
+			vinvoke Plr_Teleport, f(1), f(1)
+			
+			mov MazeAscendNoise, 0
+			
+			invoke SndSetGain, ADDR SndMus[12], 0
+			invoke SndSetGain, ADDR SndVirdya, 0
+			invoke SndSetGain, ADDR SndWBBK, 0
+			invoke alSourcef, SndWBBK, AL_PITCH, f(0.5)
+			invoke alSourcePlay, SndMus[12]
+			invoke alSourcePlay, SndVirdya
+			invoke alSourcePlay, SndWBBK
+			
+			mov MazeAscend, 1
+		.ELSEIF (MazeAscend == 1)
+			invoke Vector32DSet, ADDR v3Val, f(-1), f(-1)
+			vinvoke Collide_Rectangle, OFFSET CamPos, ADDR v3Val, f(2.7), f(32)
+			vinvoke Collide_Rectangle, OFFSET CamPos, ADDR v3Val, f(8), f(2.7)
+			bpMEM32 v3Val.X, f(3)
+			vinvoke Collide_Rectangle, OFFSET CamPos, ADDR v3Val, f(2.7), f(32)
+			vinvoke Maze_Collide, OFFSET CamPos, f(0.7), 0, f(12), \
+			MAZE_CELL_PASSTOP or MAZE_PROP_DOORWAY
+			
+			fld f(62)
+			fisub MazeLayer
+			fmul f(0.012)
+			fst flVal
+			fadd f(1)
+			fstp PlrSpeedMul
+			mov MazeAscendNoise, rv(flLerp, MazeAscendNoise, flVal, deltaTime)
+			invoke SndSetGain, ADDR SndMus[12], MazeAscendNoise
+			invoke SndSetGain, ADDR SndVirdya, MazeAscendNoise
+			vinvoke SndSetPos, SndMus[12], OFFSET CamPosL
+			vinvoke SndSetPos, SndVirdya, OFFSET CamPosL
+			vinvoke SndSetPos, SndWBBK, OFFSET CamPosL
+			fld MazeAscendNoise
+			fsub f(0.5)
+			fmul f(2)
+			fstp flVal
+			.IF (flVal & FLT_NEG)
+				mov flVal, 0
+			.ENDIF
+			invoke SndSetGain, ADDR SndWBBK, flVal
+			
+			fcmp CamPos.Z, f(13)
+			.IF (!Carry?)
+				fld CamPos.Z
+				fsub f(12)
+				fstp CamPos.Z
+				fld CamPosL.Z
+				fsub f(12)
+				fstp CamPosL.Z
+				fld CamPosP.Z
+				fsub f(12)
+				fstp CamPosP.Z
+				
+				sub MazeLayer, 2
+				invoke IntToStr, StrLayerNumPtr, MazeLayer, TRUE
+				vinvoke UI_ShowTextPopup, StrLayerNumber, UISubDur
+				
+				; Random flavor text subtitles
+				invoke nRand, 19
+				.IF (pax < 7) && (pax != UISubLastRandom)
+					mov UISubLastRandom, pax
+					vinvoke UI_ShowSubtitles, StrCCAscend1[pax*SIZEOF BPPtr], \
+					UISubDur
+				.ENDIF
+				
+			.ENDIF
+		.ELSEIF (MazeAscend == 2)
+			
+			fld deltaTime
+			fmul f(0.3)
+			fst flVal
+			fadd UIWhiteFadeVal
+			fstp UIWhiteFadeVal
+			
+			fcmp UIWhiteFadeVal, f(1)
+			.IF (!Carry?)
+				mov UIWhiteFadeVal, FLT_1
+				mov MazeLayer, 0
+				invoke IntToStr, StrLayerNumPtr, MazeLayer, TRUE
+				vinvoke UI_ShowTextPopup, StrLayerNumber, UISubDur
+				mov MazeAscend, 3
+				mov MazeState, MAZE_STATE_WASTELAND
+				bpMEM32 MazeDoorRot, f(2)
+				ret
+			.ENDIF
+			
+			mov CamRot.Y, vrv(flLerpAngle, CamRot.Y, 0, deltaTime)
+			mov CamRot.X, vrv(flLerp, CamRot.X, 0, deltaTime)
+			
+			mov CamPos.X, vrv(flLerp, CamPos.X, f(1), delta2)
+			mov CamPos.Z, vrv(flLerp, CamPos.Z, f(12.8), flVal)
+		.ENDIF
+		
+		.IF (vrv(flInRange, CamPos.Z, f(2), f(10)))
+			vinvoke Vector32DCopy, ADDR v3Val, OFFSET PlrForward
+			mov eax, PlrSpeedScaled
+			or eax, FLT_NEG
+			invoke Vector32DMulF, ADDR v3Val, eax
+			invoke Vector32DMulF, ADDR v3Val, delta2
+			vinvoke Vector32DAdd, OFFSET CamPosP, ADDR v3Val
+		.ENDIF
+		
+		fcmp CamPos.Z, f(9)
+		.IF (!Carry?)
+			.IF !(MazeAscendDoor)
+				mov MazeAscendDoor, TRUE
+				invoke Vector32DSet, ADDR v3Val, f(1), f(12)
+				invoke SndSetPos, SndCheckpoint, ADDR v3Val
+			
+				.IF (MazeLayer == 2)
+					mov PlrCanControl, FALSE
+					invoke alSourcePlay, SndExit1
+					
+					invoke alSourceStop, SndMus[12]
+					invoke alSourceStop, SndVirdya
+					invoke alSourceStop, SndWBBK
+					mov MazeAscend, 2
+					invoke glClearColor4fv, ADDR clWhite
+				.ELSE
+					invoke alSourcePlay, SndCheckpoint
+				.ENDIF
+			.ENDIF
+		.ELSE
+			.IF (MazeAscendDoor)
+				mov MazeAscendDoor, FALSE
+				invoke Vector32DSet, ADDR v3Val, f(1), f(0)
+				invoke SndSetPos, SndDoorClose, ADDR v3Val
+				invoke alSourcePlay, SndDoorClose
+			.ENDIF
+		.ENDIF
+		.IF (MazeAscendDoor)
+			.IF (MazeAscend == 2)
+				mov eax, deltaTime
+			.ELSE
+				mov eax, delta2
+			.ENDIF
+			mov MazeDoorRot, rv(flLerp, MazeDoorRot, f(-100), eax)
+		.ELSE
+			mov MazeDoorRot, rv(flLerp, MazeDoorRot, f(0), delta10)
+		.ENDIF
+	.ELSEIF (MazeState == MAZE_STATE_WASTELAND)
+		.IF (MazeAscend == 3)
+			fld MazeDoorRot
+			fsub deltaTime
+			fstp MazeDoorRot
+			.IF (MazeDoorRot & FLT_NEG)
+				mov MazeDoorRot, 0
+				mov PlrCanControl, TRUE
+				mov MazeAscend, 4
+				invoke glClearColor4fv, ADDR clSky
+				invoke glFogfv, GL_FOG_COLOR, ADDR clSky
+			.ENDIF
+		.ELSEIF (MazeAscend == 4)
+			fld deltaTime
+			fmul f(0.3)
+			fsubr UIWhiteFadeVal
+			fstp UIWhiteFadeVal
+			
+			.IF (UIWhiteFadeVal & FLT_NEG)
+				mov UIWhiteFadeVal, 0
+				invoke alSourcePlay, SndMus[0]
+				mov MazeAscend, 5
+			.ENDIF
+		.ELSEIF (MazeAscend == 5)
+			fld deltaTime
+			fdiv f(55)
+			fsubr PlrHealth
+			fst PlrHealth
+			fsubr f(1)
+			fst flVal
+			fmul f(12)
+			fsubr f(16)
+			fstp CamRotSmooth
+			
+			fld MazeFog
+			fadd flVal
+			fstp FogDensity
+			
+			vinvoke Vector32DLerp, OFFSET CamPos, OFFSET CamPosP, flVal
+			
+			.IF (MazeMotrya)
+				mov flVal, vrv(Vector32DDistanceSqr, OFFSET MazeMotryaPos, OFFSET CamPos)
+				fld FogEndDistSqr
+				fmul f(0.7)
+				fstp v3Val.Y
+				.IF !(rv(flInRange, flVal, v3Val.Y, FogEndDistSqr))
+					mov MazeMotrya, FALSE
+				.ENDIF
+			.ENDIF
+			.IF !(MazeMotrya)
+				mov MazeMotrya, MAZE_MOTRYA_GENERIC
+				vinvoke Vector32DCopy, OFFSET MazeMotryaPos, OFFSET PlrForward
+				fld FogEndDist
+				fmul f(0.8)
+				fstp flVal
+				invoke Vector32DMulF, ADDR MazeMotryaPos, flVal
+				vinvoke Vector32DAdd, ADDR MazeMotryaPos, OFFSET CamPosL
+			.ENDIF
+			
+			mov MazeMotryaRot, vrv(Vector32DAngle, OFFSET MazeMotryaPos, OFFSET CamPos)
+			
+			fcmp PlrHealth
+			.IF (Carry?) || (Sign?)
+				;mov MazeAscendNoise, 0
+				mov MazeMotrya, 0
+				
+				invoke glClearColor4fv, ADDR clBlack
+				invoke glFogfv, GL_FOG_COLOR, ADDR clBlack
+			
+				mov PlrHealth, FLT_1
+				mov PlrCanControl, FALSE
+				mov MazeState, MAZE_STATE_END
+				mov PlrState, PLAYER_STATE_INTRO_TEXT3
+				or GameComplete, GAME_COMPLETE_WASTELAND
+				vinvoke Settings_SaveEnum, OFFSET SettingsRegComplete, \
+				OFFSET GameComplete, 1
+			.ENDIF
+		.ENDIF
+		
+		invoke Vector32DSet, ADDR v3Val, 0, 0
+		xor ecx, ecx
+		fcmp CamPos.X, f(-10)
+		.IF (Carry?)
+			bpMEM32 v3Val.X, f(20)
+			mov ecx, TRUE
+		.ELSE
+			fcmp CamPos.X, f(10)
+			.IF (!Carry?)
+				bpMEM32 v3Val.X, f(-20)
+				mov ecx, TRUE
+			.ENDIF
+		.ENDIF
+		fcmp CamPos.Z, f(-10)
+		.IF (Carry?)
+			bpMEM32 v3Val.Z, f(20)
+			mov ecx, TRUE
+		.ELSE
+			fcmp CamPos.Z, f(10)
+			.IF (!Carry?)
+				bpMEM32 v3Val.Z, f(-20)
+				mov ecx, TRUE
+			.ENDIF
+		.ENDIF
+		.IF (ecx)
+			vinvoke Vector32DAdd, OFFSET CamPos, ADDR v3Val
+			vinvoke Vector32DAdd, OFFSET CamPosL, ADDR v3Val
+			vinvoke Vector32DAdd, OFFSET CamPosP, ADDR v3Val
+		.ENDIF
 		
 	.ENDIF
 		
@@ -2391,8 +2746,8 @@ Maze_ProcessState PROC EXPORT
 		mov eax, MazeStateTimer
 		.IF (eax & FLT_NEG)
 			mov MazeStateTimer, 0
-			.IF (MazeStateCallback)
-				call MazeStateCallback
+			.IF (MazeStateCallback)	; ONLY TO BE USED WITHIN THIS FUNCTION
+				jmp MazeStateCallback
 			.ENDIF
 		.ENDIF
 	.ENDIF
@@ -2495,6 +2850,230 @@ Maze_ProcessState PROC EXPORT
 		invoke alSourcePlay, DWORD PTR [pax]
 		ret
 Maze_ProcessState ENDP
+
+Maze_ProcessTram PROC EXPORT
+	LOCAL flVal:REAL4, v3Val:Vector3
+	
+	fld MazeTramRot
+	fsincos
+	fstp v3Val.Z
+	fstp v3Val.X
+	
+	fld MazeTramSpeed
+	fmul deltaTime
+	fld st
+	fmul v3Val.X
+	fadd MazeTramPos.X
+	fstp MazeTramPos.X
+	fmul v3Val.Z
+	fadd MazeTramPos.Z
+	fstp MazeTramPos.Z
+	
+	.IF (MazeTramRot[4] == 0)			
+		mov eax, MazeSize[4]
+		shl eax, 1
+		add eax, 3
+		mov flVal, eax
+		fild flVal
+		fstp flVal
+		fcmp MazeTramPos.Z, flVal
+		.IF (!Carry?)
+			bpMEM32 MazeTramRot[4], PI
+			
+			mov eax, MazeTramArea[0]
+			shl eax, 1
+			add eax, 3
+			mov MazeTramPos.X, eax
+			fild MazeTramPos.X
+			fstp MazeTramPos.X
+			
+			.IF (MazeTram == MAZE_TRAM_ACCELERATE)
+				mov MazeTram, MAZE_TRAM_DECELERATE
+			.ENDIF
+		.ENDIF
+	.ELSE					
+		fcmp MazeTramPos.Z, f(-3)
+		.IF (Carry?)
+			mov MazeTramRot[4], 0
+			bpMEM32 MazeTramRot, PIN
+			
+			mov eax, MazeTramArea[4]
+			shl eax, 1
+			dec eax
+			mov MazeTramPos.X, eax
+			fild MazeTramPos.X
+			fstp MazeTramPos.X
+			
+			.IF (MazeTram == MAZE_TRAM_ACCELERATE)
+				mov MazeTram, MAZE_TRAM_DECELERATE
+			.ENDIF
+		.ENDIF
+	.ENDIF
+	
+	.IF (MazeTram == MAZE_TRAM_STOP)
+		fld MazeTramTimer
+		fsub deltaTime
+		fstp MazeTramTimer
+		
+		.IF !(TramAnimPlr.TrackPtr)			
+			.IF (MazeTramDoors)
+				mov flVal, \
+				vrv(Vector32DDistanceSqr, OFFSET MazeTramPos, OFFSET CamPos)
+				fcmp flVal, f(4)
+				.IF (Carry?)
+					xor pax, pax
+					.IF (PlrState == PLAYER_STATE_GAME)
+						mov pax, StrCCTram
+					.ELSEIF (PlrState == PLAYER_STATE_TRAM)
+						mov pax, StrCCTramExit
+					.ENDIF
+					.IF (pax)
+						vinvoke UI_ShowSubtitles, pax, f(0.1)
+						.IF (InputConfirm)
+							mov InputConfirm, 0
+							.IF (PlrState == PLAYER_STATE_GAME)
+								mov PlrState, PLAYER_STATE_TRAM
+							.ELSE
+								mov PlrState, PLAYER_STATE_GAME
+								fld v3Val.Z
+								fmul f(1.5)
+								fsubr MazeTramPos.X
+								fstp CamPos.X
+								bpMEM32 CamPos.Z, MazeTramPos.Z
+								mov PlrHeightOffset, 0
+								;vinvoke Plr_Teleport, flVal, MazeTramPos.Z
+							.ENDIF
+						.ENDIF
+					.ENDIF
+				.ENDIF
+				
+				; Get all the friends along on the ride
+				fcmp MazeTramTimer, f(2.5)
+				.IF (!Carry?)
+					.IF (Wmblyk)
+						.IF !(MazeTramRode & MAZE_TRAM_RODE_WMBLYK)
+							; Sale
+							mov flVal, \
+							vrv(Vector32DDistanceSqr, OFFSET MazeTramPos, OFFSET WmblykPos)
+							fcmp flVal, f(5)
+							.IF (Carry?) || (Keys[VK_L])
+								mov Wmblyk, WMBLYK_TRAM
+								mov WmblykStateVal, 0
+								
+								or MazeTramRode, MAZE_TRAM_RODE_WMBLYK
+							.ENDIF
+						.ELSE
+							; Scende
+						.ENDIF
+					.ENDIF
+				.ENDIF
+			.ENDIF
+			
+			fcmp MazeTramTimer, f(1)
+			.IF (Carry?)
+				.IF (MazeTramDoors)
+					mov TramAnimPlr.Speed, FLT_1 or FLT_NEG
+					invoke bpAnimPlay, ADDR TramAnimPlr, ADDR AnimTramAction
+					invoke SndSetPos, SndTramClose, ADDR MazeTramPos
+					invoke alSourcePlay, SndTramClose
+					mov MazeTramDoors, FALSE
+				.ENDIF
+			.ELSEIF !(MazeTramDoors)
+				; Open doors					
+				mov TramAnimPlr.Speed, FLT_1
+				invoke bpAnimPlay, ADDR TramAnimPlr, ADDR AnimTramAction
+				invoke SndSetPos, SndTramOpen, ADDR MazeTramPos
+				invoke alSourcePlay, SndTramOpen
+				mov MazeTramDoors, TRUE
+			.ENDIF
+		.ENDIF
+		
+		.IF (MazeTramTimer & FLT_NEG)
+			mov MazeTram, MAZE_TRAM_ACCELERATE
+			
+			invoke nRand, 5
+			.IF (pax < SIZEOF SndTramAnn/4) && (!(NetSock) || (NetHosting))
+				.IF (NetSock)
+					push pax
+					lea pax, SndTramAnn[pax*4]
+					mov NetSound, pax
+					invoke Vector32DCopy, ADDR NetSoundPos, ADDR MazeTramPos
+					invoke Net_FormSend, NET_SOUND, NetSock
+					pop pax
+				.ENDIF
+				invoke alSourcePlay, SndTramAnn[pax*4]
+			.ENDIF
+		.ENDIF
+	.ELSEIF (MazeTram == MAZE_TRAM_ACCELERATE)
+		push pbx
+		xor pbx, pbx
+		.WHILE (pbx < SIZEOF SndTramAnn)
+			invoke SndSetPos, SndTramAnn[pbx], ADDR MazeTramPos
+			add pbx, 4
+		.ENDW
+		pop pbx
+	
+		mov MazeTramSpeed, rv(flMove, MazeTramSpeed, f(4), deltaTime)
+	.ELSEIF (MazeTram == MAZE_TRAM_DECELERATE)
+		fld MazeTramPos.Z
+		fisub MazeSize[4]
+		fabs	; distance to center
+		fmul st, st
+		fdivr f(1)
+		fstp flVal
+		fcmp flVal, f(0.2)
+		.IF (Carry?)
+			mov flVal, 0
+		.ENDIF
+		mov MazeTramSpeed, rv(flLerp, MazeTramSpeed, 0, flVal)
+		
+		bpMEM32 MazeTramTimer, f(8)
+		fcmp MazeTramSpeed, f(0.01)
+		.IF (Carry?)
+			mov MazeTramSpeed, 0
+			mov MazeTram, MAZE_TRAM_STOP
+		.ENDIF
+	.ENDIF
+	
+	.IF (MazeTramSpeed)
+		.IF (rv(SndPlaying, SndTram) != AL_PLAYING)
+			invoke alSourcePlay, SndTram
+		.ENDIF
+		
+		fld MazeTramSpeed
+		fmul f(0.25)
+		fstp flVal
+		invoke alSourcef, SndTram, AL_PITCH, flVal
+		invoke SndSetPos, SndTram, ADDR MazeTramPos
+	.ELSE
+		invoke alSourceStop, SndTram
+	.ENDIF
+	
+	mov eax, MazeTramArea[4]
+	sub eax, MazeTramArea[0]
+	sub eax, 2
+	shl eax, 1
+	mov flVal, eax
+	fild flVal
+	fld MazeTramSpeed
+	fmul f(2)
+	fdivr
+	fmul deltaTime
+	fstp flVal
+	bpMEM32 v3Val.Y, MazeTramRot
+	mov MazeTramRot, rv(flMove, MazeTramRot, MazeTramRot[4], flVal)
+	.IF (PlrState == PLAYER_STATE_TRAM)
+		fld MazeTramRot
+		fsub v3Val.Y
+		fadd CamRot.Y
+		fstp CamRot.Y
+		
+		; Maze_LateProcess (no sense tho, collisions still don't work)
+	.ENDIF
+	
+	invoke bpProcessAnimPlayer, ADDR TramAnimPlr, deltaTime
+	ret
+Maze_ProcessTram ENDP
 
 Maze_ProcessVas PROC EXPORT
 	LOCAL dist:REAL4
@@ -2766,13 +3345,17 @@ Maze_ResetElements PROC EXPORT
 		mov MazeState, MAZE_STATE_GAME
 		.IF (PlrRainBlood)
 			mov PlrRainBlood, FALSE
-			invoke glClearColor4fv, ADDR clBlack
-			invoke glFogfv, GL_FOG_COLOR, ADDR clBlack
 		.ENDIF
 	.ELSEIF (MazeState == MAZE_STATE_TRENCH)
 		call Maze_ResetTrench
 	.ENDIF
 	mov MazeTeleport, FALSE
+	mov MazeTram, MAZE_TRAM_NONE
+	invoke alSourceStop, SndTram
+	mov MazeTrenchAfter, FALSE
+	
+	invoke glClearColor4fv, ADDR clBlack
+	invoke glFogfv, GL_FOG_COLOR, ADDR clBlack
 	
 	; Reset maze objects
 	mov MazeObjectsSize, 0
@@ -2811,6 +3394,7 @@ Maze_ResetEntities PROC EXPORT
 	vinvoke Shilbrik_Spawn, SHILBRIK_NONE
 	mov MazeShn, FALSE
 	invoke alSourceStop, SndAlarm
+	mov VagueCount, 0
 	mov Vebra, VEBRA_NONE
 	vinvoke Virdya_Spawn, VIRDYA_NONE
 	vinvoke WBBK_Spawn, WMBLYK_NONE
@@ -2820,11 +3404,11 @@ Maze_ResetEntities ENDP
 
 Maze_ResetTrench PROC EXPORT
 	mov ClearBuffers, TRUE
+	
+	mov MazeTrenchAfter, TRUE
 			
 	mov MazeState, MAZE_STATE_GAME
 	
-	invoke glClearColor4fv, ADDR clBlack
-	invoke glFogfv, GL_FOG_COLOR, ADDR clBlack
 	invoke alSourceStop, SndAmbT
 	mov pax, MazeAmb
 	invoke alSourcePlay, DWORD PTR [pax]
@@ -2839,6 +3423,9 @@ Maze_ResetTrench PROC EXPORT
 	invoke alSourceStop, SndCrumble
 	invoke alSourceStop, SndWmblykB
 	invoke alSourceStop, SndWBBK
+	
+	invoke glClearColor4fv, ADDR clBlack
+	invoke glFogfv, GL_FOG_COLOR, ADDR clBlack
 	
 	mov UIFade, UI_FADE_IN
 	mov UIFadeCallback, 0
@@ -3210,10 +3797,10 @@ Maze_SpawnElements PROC EXPORT
 				invoke Maze_CheckPattern, OFFSET mazeCarpetPattern0, eax,posY
 				.IF !(pax)
 					bpMEM32 typeVal, PIHalf
-					mov eax, posY
-					dec eax
+					;mov eax, posY
+					;dec eax
 					invoke Maze_CheckPattern, OFFSET mazeCarpetPattern90, \
-					ebx, eax
+					ebx, posY
 				.ENDIF
 				
 				.IF (pax)
@@ -3369,113 +3956,6 @@ Maze_SpawnElements PROC EXPORT
 		inc pbx
 	.ENDW
 	
-	; Airlocks
-	.IF (MazeLayer > 42)
-		xor pbx, pbx
-		.WHILE (pbx < MazeByteSize)
-			.IF !(rv(nRandLocal, 24/MAZE_AIRLOCKS_MAX, OFFSET MazeSeed))
-				invoke bp2DArrayGetPosition, pbx, MazeSize[0], 1
-				mov v3Val.X, edx
-				mov v3Val.Y, eax
-				
-				; Check if in adequate range
-				bpMPM v3Val.Z, MazeSize[12]
-				dec v3Val.Z
-				.IF !(rv(intInRange, pax, 1, v3Val.Z))
-					jmp mazeSpawnAirlockSkip
-				.ENDIF
-				mov pax, MazeSize[8]
-				dec pax
-				.IF !(rv(intInRange, pdx, 1, pax))
-					jmp mazeSpawnAirlockSkip
-				.ENDIF
-				
-				; Check pattern
-				.DATA
-					mazeAirlockPattern0		BYTE 2, 2, \
-					10b, 10b, \
-					10b, 255
-					mazeAirlockPattern90	BYTE 2, 2, \
-					01b, 01b, \
-					01b, 255
-				.CODE
-				invoke Maze_CheckPattern, OFFSET mazeAirlockPattern0, v3Val.X, \
-				v3Val.Y
-				.IF (pax)
-					mov typeVal, TRUE	; horizontal airlock
-					jmp mazeSpawnAirlockSpawn
-				.ENDIF
-				invoke Maze_CheckPattern, OFFSET mazeAirlockPattern90, v3Val.X, \
-				v3Val.Y
-				.IF (pax)
-					mov typeVal, FALSE
-					jmp mazeSpawnAirlockSpawn
-				.ENDIF
-				jmp mazeSpawnAirlockSkip
-				
-				mazeSpawnAirlockSpawn:
-				bpMEM32 bounds.X, v3Val.X
-				bpMEM32 bounds.Y, v3Val.Y
-				shl v3Val.X, 1
-				inc v3Val.X
-				shl v3Val.Y, 1
-				inc v3Val.Y
-				invoke Vector2F, ADDR v3Val
-				push pbx
-				xor pbx, pbx
-				.WHILE (pbx < MazeAirlocks)
-					mov pax, pbx
-					shl pax, 3
-					lea pcx, MazeAirlockPos[pax]
-					mov v3Val.Z, rv(Vector2DistanceSqr, pcx, ADDR v3Val)
-					print "DISTANCEEEEE "
-					print real4$(v3Val.Z), 13, 10
-					fcmp v3Val.Z, f(10)
-					.IF (Carry?)
-						pop pbx
-						jmp mazeSpawnAirlockSkip
-					.ENDIF
-					inc pbx
-				.ENDW
-				pop pbx
-				
-				mov pax, MazeAirlocks
-				pushad
-				print str$(pax), 13, 10
-				popad
-				.IF (typeVal)
-					mov MazeAirlockVertical[pax], FALSE
-				.ELSE
-					mov MazeAirlockVertical[pax], TRUE
-				.ENDIF
-				shl pax, 3
-				lea pcx, MazeAirlockPos[pax]
-				invoke Vector2Copy, pcx, ADDR v3Val
-				invoke Maze_SetPropI, bounds.X, bounds.Y, MAZE_PROP_IMPASSABLE,0
-				or BYTE PTR [pax], MAZE_CELL_VISITED
-				.IF (typeVal)
-					inc bounds.X
-				.ELSE
-					inc bounds.Y
-				.ENDIF
-				invoke Maze_SetPropI, bounds.X, bounds.Y, 0, 0
-				or BYTE PTR [pax], MAZE_CELL_VISITED
-				
-				inc MazeAirlocks
-				print "Spawned airlock at "
-				Vector2Print v3Val
-				.IF (typeVal)
-					print "HOR", 13, 10
-				.ENDIF
-				.IF (MazeAirlocks >= MAZE_AIRLOCKS_MAX)
-					.BREAK
-				.ENDIF
-			.ENDIF
-			mazeSpawnAirlockSkip:
-			inc pbx
-		.ENDW
-	.ENDIF
-	
 	; Crevice
 	.IF (rv(nRandLocal, 10, OFFSET MazeSeed) > 6) && (MazeLayer > 4)
 		print "Spawned crevice at "
@@ -3490,6 +3970,7 @@ Maze_SpawnElements PROC EXPORT
 		fistp MazeCreviceCell[4]
 		sar MazeCreviceCell[4], 1
 		invoke fpuSetRounding, FPU_ROUND_ROUND
+		invoke Maze_SetPropI, MazeCreviceCell[0], MazeCreviceCell[4], MAZE_PROP_IMPASSABLE, 0
 	.ENDIF
 		
 	; Height
@@ -3671,6 +4152,158 @@ Maze_SpawnElements PROC EXPORT
 	
 	.IF (MazeState == MAZE_STATE_GAME)
 		; TRAM
+		.IF (MazeSize[0] > 13) && !(MazeCrevice) && !(MazeObjectsSize) && \
+		!(MazeTrenchAfter) && (MazeLayer > 42) && (rv(nRandLocal, 3, OFFSET MazeSeed))
+			mov eax, MazeSize[8]
+			mov ecx, 3
+			xor edx, edx
+			div ecx
+			mov MazeTramArea[0], eax
+			inc MazeTramArea[0]
+			add eax, eax
+			mov MazeTramArea[4], eax
+			xor pbx, pbx
+			.WHILE (pbx < MazeSize[4])
+				mov pcx, MazeTramArea[0]
+				.WHILE (pcx <= MazeTramArea[4])
+					push pcx
+					invoke bp2DArrayGetOffset, pcx, pbx, MazeSize[0], 1
+					add pax, Maze
+					mov dl, 111b or MAZE_PROP_IMPASSABLE
+					.IF (pbx == 0)
+						and dl, not MAZE_CELL_PASSTOP
+					.ENDIF
+					pop pcx
+					.IF (pcx == MazeTramArea[0]) || (pcx == MazeTramArea[4])
+						and dl, 111b
+					.ENDIF
+					mov BYTE PTR [pax], dl
+					inc pcx
+				.ENDW
+				inc pbx
+			.ENDW
+			
+			print "Spawned tram", 13, 10
+			mov MazeTram, MAZE_TRAM_STOP
+			
+			mov eax, MazeTramArea[0]
+			shl eax, 1
+			add eax, 3
+			mov MazeTramPos.X, eax
+			fild MazeTramPos.X
+			fstp MazeTramPos.X
+			
+			.IF (rv(intInRange, MazeEntranceCell, MazeTramArea[0], MazeTramArea[4]))
+				mov MazeEntranceCell, 0
+			.ENDIF
+		.ENDIF
+		
+		; Airlocks
+		.IF (MazeLayer > 42)
+			xor pbx, pbx
+			.WHILE (pbx < MazeByteSize)
+				.IF !(rv(nRandLocal, 24/MAZE_AIRLOCKS_MAX, OFFSET MazeSeed))
+					invoke bp2DArrayGetPosition, pbx, MazeSize[0], 1
+					mov v3Val.X, edx
+					mov v3Val.Y, eax
+					
+					; Check if in adequate range
+					bpMPM v3Val.Z, MazeSize[12]
+					dec v3Val.Z
+					.IF !(rv(intInRange, pax, 1, v3Val.Z))
+						jmp mazeSpawnAirlockSkip
+					.ENDIF
+					mov pax, MazeSize[8]
+					dec pax
+					.IF !(rv(intInRange, pdx, 1, pax))
+						jmp mazeSpawnAirlockSkip
+					.ENDIF
+					
+					; Check pattern
+					.DATA
+						mazeAirlockPattern0		BYTE 2, 2, \
+						10b, 10b, \
+						10b, 255
+						mazeAirlockPattern90	BYTE 2, 2, \
+						01b, 01b, \
+						01b, 255
+					.CODE
+					invoke Maze_CheckPattern, OFFSET mazeAirlockPattern0, v3Val.X, \
+					v3Val.Y
+					.IF (pax)
+						mov typeVal, TRUE	; horizontal airlock
+						jmp mazeSpawnAirlockSpawn
+					.ENDIF
+					invoke Maze_CheckPattern, OFFSET mazeAirlockPattern90, v3Val.X, \
+					v3Val.Y
+					.IF (pax)
+						mov typeVal, FALSE
+						jmp mazeSpawnAirlockSpawn
+					.ENDIF
+					jmp mazeSpawnAirlockSkip
+					
+					mazeSpawnAirlockSpawn:
+					bpMEM32 bounds.X, v3Val.X
+					bpMEM32 bounds.Y, v3Val.Y
+					shl v3Val.X, 1
+					inc v3Val.X
+					shl v3Val.Y, 1
+					inc v3Val.Y
+					invoke Vector2F, ADDR v3Val
+					push pbx
+					xor pbx, pbx
+					.WHILE (pbx < MazeAirlocks)
+						mov pax, pbx
+						shl pax, 3
+						lea pcx, MazeAirlockPos[pax]
+						mov v3Val.Z, rv(Vector2DistanceSqr, pcx, ADDR v3Val)
+						print "DISTANCEEEEE "
+						print real4$(v3Val.Z), 13, 10
+						fcmp v3Val.Z, f(10)
+						.IF (Carry?)
+							pop pbx
+							jmp mazeSpawnAirlockSkip
+						.ENDIF
+						inc pbx
+					.ENDW
+					pop pbx
+					
+					mov pax, MazeAirlocks
+					pushad
+					print str$(pax), 13, 10
+					popad
+					.IF (typeVal)
+						mov MazeAirlockVertical[pax], FALSE
+					.ELSE
+						mov MazeAirlockVertical[pax], TRUE
+					.ENDIF
+					shl pax, 3
+					lea pcx, MazeAirlockPos[pax]
+					invoke Vector2Copy, pcx, ADDR v3Val
+					invoke Maze_SetPropI, bounds.X, bounds.Y, MAZE_PROP_IMPASSABLE,0
+					or BYTE PTR [pax], MAZE_CELL_VISITED
+					.IF (typeVal)
+						inc bounds.X
+					.ELSE
+						inc bounds.Y
+					.ENDIF
+					invoke Maze_SetPropI, bounds.X, bounds.Y, 0, 0
+					or BYTE PTR [pax], MAZE_CELL_VISITED
+					
+					inc MazeAirlocks
+					print "Spawned airlock at "
+					Vector2Print v3Val
+					.IF (typeVal)
+						print "HOR", 13, 10
+					.ENDIF
+					.IF (MazeAirlocks >= MAZE_AIRLOCKS_MAX)
+						.BREAK
+					.ENDIF
+				.ENDIF
+				mazeSpawnAirlockSkip:
+				inc pbx
+			.ENDW
+		.ENDIF
 		
 		; Items
 		; Compass
@@ -3810,8 +4443,42 @@ Maze_SpawnElements PROC EXPORT
 		CASE 62
 			mov MazeNote, 7
 	ENDSW
+	.IF !(MazeNote)
+		; Spawn Vebra note
+		.IF (MazeLayer > 8)
+			invoke nRandLocal, SIZEOF TexDraw, OFFSET MazeSeed
+			pushad
+			print str$(eax), 9
+			popad
+			.IF (MazeLayer < 17)
+				mov ecx, 5
+			.ELSEIF (MazeLayer < 38)
+				mov ecx, 9
+			.ELSE
+				mov ecx, SIZEOF TexDraw/4
+			.ENDIF
+			.IF (eax < ecx)
+				or al, 32
+				mov MazeNote, al
+			.ENDIF
+			
+			.IF !(NetSock)
+				mov cl, MazeNote
+				dec cl
+				mov eax, 1
+				shl eax, cl
+				.IF (MazeCollectibles & eax)
+					print "Note "
+					print ubyte$(MazeNote), " already collected", 13, 10
+					mov MazeNote, 0
+				.ENDIF
+			.ENDIF
+		.ENDIF
+	.ENDIF
 	.IF (MazeNote > 1)
 		invoke Maze_GetRandomPos, ADDR MazeNotePos, TRUE
+		print "Spawned note at "
+		Vector32DPrint MazeNotePos
 	.ENDIF
 	bpMEM32 MazeNotePos.Y, f(0.01)
 	ret
@@ -3836,18 +4503,21 @@ Maze_SpawnEntities PROC EXPORT
 	&& (MazeTram == MAZE_TRAM_NONE)
 		.IF !(rv(nRandLocal, 3, OFFSET MazeSeed))
 			.IF !(rv(nRandLocal, 10, OFFSET MazeSeed)) || !(KubaleAppeared)
-				push KUBALE_EVENT
+				mov eax, KUBALE_EVENT
 			.ELSE
-				push KUBALE_ACTIVE
+				mov eax, KUBALE_ACTIVE
 			.ENDIF
-			call Kubale_Spawn
+			Kubale_Spawn PROTO :BPEnum
+			invoke Kubale_Spawn, al
 		.ENDIF
 	.ENDIF
 	
 	; Shilbrik
-	.IF (MazeLayer > 21) && !(MazeCrevice) && \
-	(rv(nRandLocal, MazeLayer, OFFSET MazeSeed) > 16)
-		vinvoke Shilbrik_Spawn, SHILBRIK_PASSIVE
+	mov eax, MdlWallSlit
+	.IF (MazeLayer > 21) && !(MazeCrevice) && (MazeCurWallMDL != eax)
+		.IF (rv(nRandLocal, MazeLayer, OFFSET MazeSeed) > 13)
+			vinvoke Shilbrik_Spawn, SHILBRIK_PASSIVE
+		.ENDIF
 	.ENDIF
 	
 	; Shnurpshik-Vasylko
@@ -3858,6 +4528,11 @@ Maze_SpawnEntities PROC EXPORT
 			; Random allowed because not online
 			mov MazeShnTimer, rv(flRandRange, f(60), f(100))
 		.ENDIF
+	.ENDIF
+	
+	; Vague
+	.IF (MazeLayer > 21) && (MazeLayer < 43)
+		mov VagueCount, rv(nRandLocal, VAGUE_MAX, OFFSET MazeSeed)
 	.ENDIF
 	
 	; Vebra
@@ -3907,7 +4582,7 @@ Maze_SpawnEntities PROC EXPORT
 	.ENDIF
 	
 	; Huenbergondel appears if nobody is present
-	.IF (MazeLayer > 21) && !(Kubale) && !(HDL) && !(Virdya)
+	.IF (MazeLayer > 21) && !(Kubale) && !(HDL) && !(Virdya) && !(Shilbrik)
 		print "Testing conditions for HBD", 13, 10
 		.IF (MazeType == MAZE_TYPE_SQUIGGLY)
 			.IF (rv(nRandLocal, 2, OFFSET MazeSeed))
@@ -4048,6 +4723,29 @@ Maze_SpawnHedge PROC EXPORT
 	invoke Maze_SetPropI, bounds.X, bounds.Y, MAZE_PROP_PIPE, FALSE
 	add bounds.X, 2
 	invoke Maze_SetPropI, bounds.X, bounds.Y, MAZE_PROP_PIPE, FALSE
+	
+	mov eax, MazeSize[0]
+	shr eax, 1
+	sub eax, 2
+	shl eax, 1
+	mov MazeHedgePodium.X, eax
+	fild MazeHedgePodium.X
+	fstp MazeHedgePodium.X
+	add eax, 6
+	mov MazeHedgePodium.Z, eax
+	fild MazeHedgePodium.Z
+	fstp MazeHedgePodium.Z
+	mov eax, MazeSize[4]
+	shr eax, 1
+	sub eax, 2
+	shl eax, 1
+	mov MazeHedgePodium.Y, eax
+	fild MazeHedgePodium.Y
+	fstp MazeHedgePodium.Y
+	add eax, 6
+	mov MazeHedgePodium.W, eax
+	fild MazeHedgePodium.W
+	fstp MazeHedgePodium.W
 	
 	ret
 Maze_SpawnHedge ENDP
@@ -4222,6 +4920,9 @@ Maze_Create PROC EXPORT
 	mov MotryaAnimPlr.FrameType, BPA_FRAME_VERTEX	; Init Motrya animator
 	mov MotryaAnimPlr.Mesh, OFFSET MeshMotrya
 	mov MotryaAnimPlr.MeshUseNormals, TRUE
+	mov TramAnimPlr.FrameType, BPA_FRAME_VERTEX		; Init tram animator
+	mov TramAnimPlr.Mesh, OFFSET MeshTram
+	;mov TramAnimPlr.MeshUseNormals, TRUE	; better than the fucked up normals bullshit
 	mov VasAnimPlr.FrameType, BPA_FRAME_VERTEX		; Init Vasylko animator
 	mov VasAnimPlr.Mesh, OFFSET MeshVas
 	mov VasAnimPlr.MeshUseNormals, TRUE
@@ -4320,11 +5021,7 @@ Maze_Draw PROC EXPORT
 			invoke glEnable, GL_LIGHTING
 			invoke glEnable, GL_FOG
 		.ENDIF
-		
-		.IF (MazeMotrya) && (MazeMotrya != MAZE_MOTRYA_UI)
-			call Maze_DrawMotrya
-		.ENDIF
-		
+				
 		; Collectibles section
 		.IF (DrawWireframe)
 			invoke glDisable, GL_LIGHTING
@@ -4381,6 +5078,16 @@ Maze_Draw PROC EXPORT
 			call glPopMatrix
 		.ENDIF
 		
+		; Tram
+		.IF (MazeTram)
+			call glPushMatrix
+			invoke glTranslate3fv, ADDR MazeTramPos
+			invoke glRotatefr, MazeTramRot, 0, FLT_1, 0
+			invoke glBindTexture, GL_TEXTURE_2D, TexTram
+			invoke bpDrawMesh, ADDR MeshTram
+			call glPopMatrix
+		.ENDIF
+		
 		.IF (MazeLocked == MAZE_LOCK_LOCKED) || \		; Key
 		(MazeLocked == MAZE_LOCK_LOCKED_JAPE)
 			call glPushMatrix
@@ -4399,7 +5106,11 @@ Maze_Draw PROC EXPORT
 			invoke glRotatefr, flVal, 0, f(1), 0
 			invoke glRotatef, f(-90), f(1), 0, 0
 			invoke glScalef, f(0.4), f(0.4), f(1)
-			invoke glBindTexture, GL_TEXTURE_2D, TexPaper
+			.IF (MazeNote & 32)
+				invoke glBindTexture, GL_TEXTURE_2D, TexPaperVebra
+			.ELSE
+				invoke glBindTexture, GL_TEXTURE_2D, TexPaper
+			.ENDIF
 			invoke glEnable, GL_ALPHA_TEST
 			invoke glCallList, MdlParticle
 			invoke glDisable, GL_ALPHA_TEST
@@ -4511,8 +5222,14 @@ Maze_Draw PROC EXPORT
 		call glPopMatrix
 	.ENDIF
 	
+	.IF (Maze) || (MazeState == MAZE_STATE_WASTELAND)
+		.IF (MazeMotrya) && (MazeMotrya != MAZE_MOTRYA_UI)
+			call Maze_DrawMotrya
+		.ENDIF
+	.ENDIF
 	
-	.IF (MazeDoorRot) && !(MazeCheck)	; Exit door stairs
+	.IF (MazeDoorRot) && !(MazeCheck) && (MazeState != MAZE_STATE_ASCEND) && \
+	(MazeState != MAZE_STATE_WASTELAND) ; Exit door stairs
 		call glPushMatrix
 		sub psp, SIZEOF BPPtr*3
 		fld MazeDoorPos.X
@@ -4636,6 +5353,45 @@ Maze_Draw PROC EXPORT
 		
 		call glPopMatrix
 		invoke glColor3fv, ADDR clWhite
+	.ELSEIF (MazeState == MAZE_STATE_ASCEND)
+		call glPushMatrix
+		fld CamPosL.Z
+		fsub f(2)
+		fmul f(0.5)
+		fchs
+		fstp flVal
+		mov flVal, rv(flClamp, flVal, f(-4), 0)
+		invoke glTranslatef, 0, flVal, 0
+		Maze_DrawUpAscend MACRO
+			invoke glBindTexture, GL_TEXTURE_2D, TexFloor
+			invoke glCallList, MdlUpFloor
+			invoke glBindTexture, GL_TEXTURE_2D, TexRoof
+			invoke glCallList, MdlUpRoof
+			invoke glBindTexture, GL_TEXTURE_2D, TexWall
+			invoke glCallList, MdlUpWalls
+		ENDM
+		invoke Maze_DrawDoor, MazeDoorRot, 0
+		Maze_DrawUpAscend
+		invoke glTranslatef, 0, f(-4), f(-12)
+		Maze_DrawUpAscend
+		invoke glTranslatef, 0, f(8), f(24)
+		invoke Maze_DrawDoor, MazeDoorRot, 0
+		.IF (MazeAscend == 1)
+			Maze_DrawUpAscend
+		.ENDIF
+		call glPopMatrix
+	.ELSEIF (MazeState == MAZE_STATE_WASTELAND)
+		call glPushMatrix
+		invoke glBindTexture, GL_TEXTURE_2D, TexDirt
+		invoke glTranslatef, f(-10), 0, f(-10)
+		invoke glCallList, MdlTerrain
+		invoke glTranslatef, f(20), 0, 0
+		invoke glCallList, MdlTerrain
+		invoke glTranslatef, 0, 0, f(20)
+		invoke glCallList, MdlTerrain
+		invoke glTranslatef, f(-20), 0, 0
+		invoke glCallList, MdlTerrain
+		call glPopMatrix
 	.ENDIF
 	
 	.IF (SettingsGraphicsParticles)
@@ -4663,16 +5419,28 @@ Maze_Draw PROC EXPORT
 			;invoke glEnable, GL_LIGHTING
 		.ELSEIF (MazeState == MAZE_STATE_HEDGE) && !(MazeHedge & 10000b)
 			call Plr_DrawRain
+			invoke glEnable, GL_BLEND
+			invoke glDepthMask, GL_TRUE
 		.ENDIF
 		
 		;invoke glDisable, GL_DEPTH_TEST
 		invoke glBindTexture, GL_TEXTURE_2D, TexDust
 		bpMEM32 ParticleMaxAlpha, f(0.5)
 		invoke Particles_Draw, ADDR MazePartDust
-		bpMEM32 ParticleMaxAlpha, f(1)
+		mov ParticleMaxAlpha, FLT_1
+		
+		invoke fpuSetRounding, FPU_ROUND_FLOOR
+		fld ShilbrikMentalAnim
+		fistp flVal
+		invoke fpuSetRounding, FPU_ROUND_ROUND
+		mov pax, flVal
+		invoke glBindTexture, GL_TEXTURE_2D, TexEye[pax*4]
+		bpMEM32 ParticleFadeDist, f(0.17)
+		vinvoke Particles_Draw, OFFSET ShilbrikEyePart
+		
 		;invoke glEnable, GL_DEPTH_TEST
 		invoke glDepthMask, GL_TRUE
-			
+		
 		invoke glBindTexture, GL_TEXTURE_2D, MazeCurWall
 		bpMEM32 ListParticle, MdlDebris
 		mov ParticleMaxAlpha, FLT_1
@@ -4787,6 +5555,35 @@ Maze_Fixed PROC EXPORT
 		.ENDW
 		ASSUME pbx:nothing
 		pop pbx
+		
+		vinvoke Vector32DCopy, OFFSET ShilbrikEyePart.Position, OFFSET CamPos
+		mov ShilbrikEyePart.Position.Y, rv(flRandRange, f(0.2), f(1.8))
+		vinvoke Particles_Process, OFFSET ShilbrikEyePart, deltaFixed
+		
+		fld ShilbrikMentalAnim
+		fadd deltaFixed
+		fstp ShilbrikMentalAnim
+		fcmp ShilbrikMentalAnim, f(3)
+		.IF (!Carry?) || (Sign?)
+			fld ShilbrikMentalAnim
+			fsub f(3)
+			fstp ShilbrikMentalAnim
+		.ENDIF
+	.ENDIF
+	
+	.IF (ShilbrikMental)
+		mov eax, ShilbrikMental
+		print real4$(eax), 13, 10
+		
+		fld ShilbrikMental
+		fsub deltaFixed
+		fstp ShilbrikMental
+		mov ShilbrikEyePart.Looping, TRUE
+		
+		.IF (ShilbrikMental & FLT_NEG)
+			mov ShilbrikMental, 0
+			mov ShilbrikEyePart.Looping, FALSE
+		.ENDIF
 	.ENDIF
 	
 	; Exit door
@@ -4841,11 +5638,20 @@ Maze_Fixed PROC EXPORT
 		mov flVal, vrv(Vector32DDistanceSqr, OFFSET CamPos, OFFSET MazePlushPos)
 		fcmp flVal, MazeItemDist
 		.IF (Carry?)
+			mov cl, MazePlush
+			dec cl
+			add cl, MAZE_COLLECTIBLE_PLUSHIES
+			mov eax, 1
+			shl eax, cl
+			or MazeCollectibles, eax
+			vinvoke Settings_SaveEnum, OFFSET SettingsRegCollectibles, \
+			OFFSET MazeCollectibles, 4
+			
 			mbm UIPlush, MazePlush
 			vinvoke Vector2Set, OFFSET UIPlushSqueak, 0, 0
 			mov UIPlushSqueaked, FALSE
 			vinvoke Vector3Set, OFFSET UIPlushPos, 0, f(-0.25), f(-5)
-			bpMEM32 UIPlushRot, f(-540)
+			vinvoke Vector2Set, OFFSET UIPlushRot, 0, f(-540)
 			mov UIPlushColor.W, FLT_1
 			mov MazePlush, 0
 			
@@ -5076,6 +5882,19 @@ Maze_Fixed PROC EXPORT
 		mov flVal, vrv(Vector32DDistanceSqr, OFFSET CamPos, OFFSET MazeNotePos)
 		fcmp flVal, MazeItemDist
 		.IF (Carry?)
+			mov cl, MazeNote
+			and cl, 1111b
+			dec cl
+			.IF (MazeNote & 32)
+				add cl, MAZE_COLLECTIBLE_NOTESV+1
+			.ENDIF
+			mov eax, 1
+			shl eax, cl
+			or MazeCollectibles, eax
+			vinvoke Settings_SaveEnum, OFFSET SettingsRegCollectibles, \
+			OFFSET MazeCollectibles, 4
+			
+			
 			or MazeNote, 16
 			.IF !(NetSock)
 				mov deltaScale, 0
@@ -5253,7 +6072,7 @@ Maze_Process PROC EXPORT
 					.ENDIF
 				.ENDIF
 				.IF (sndPos.X)
-					vinvoke UI_ShowSubtitles, StrCCAirlock
+					vinvoke UI_ShowSubtitles, StrCCAirlock, f(0.1)
 					.IF (InputConfirm)
 						mov InputConfirm, FALSE
 						not MazeAirlockState[pbx]
@@ -5268,7 +6087,7 @@ Maze_Process PROC EXPORT
 						vinvoke HDL_Alert, ADDR v3Val, f(3)
 						invoke Net_FormSend, NET_MAZE_ELEMENTS, NetSock
 						
-						bpMEM32 NetSound, SndAirlock
+						mov NetSound, OFFSET SndAirlock
 						invoke Vector32DCopy, ADDR NetSoundPos, ADDR v3Val
 						invoke Net_FormSend, NET_SOUND, NetSock
 					.ENDIF
@@ -5276,6 +6095,7 @@ Maze_Process PROC EXPORT
 			.ENDIF
 			inc pbx
 		.ENDW
+		pop pbx
 		
 		.IF (MazeElevator == MAZE_ELEVATOR_CALLED)
 			.IF (rv(SndPlaying, SndElevator) != AL_PLAYING)
@@ -5388,10 +6208,11 @@ Maze_Process PROC EXPORT
 					mov MazePowerup, MAZE_POWERUP_NONE
 					
 					invoke Net_FormSend, NET_MAZE_ELEMENTS, NetSock
+					invoke Net_ScoreAdd, 200
 				.ENDIF
 			.ENDIF
 		.ENDIF
-
+		
 		.IF (MazeTeleport)
 			fld MazeTeleportRot
 			fadd delta20
@@ -5461,6 +6282,8 @@ Maze_Process PROC EXPORT
 								invoke alSourcePlay, SndMistake
 								vinvoke UI_ShowSubtitles, StrCCTeleport, \
 								UISubDur
+								
+								invoke Net_FormSend, NET_MAZE_ELEMENTS, NetSock
 							.ENDIF
 							
 							.IF (MazeCrevice)
@@ -5474,6 +6297,11 @@ Maze_Process PROC EXPORT
 				pop pbx
 			.ENDIF		
 		.ENDIF
+		
+		.IF (MazeTram)
+			call Maze_ProcessTram
+		.ENDIF
+		
 		.IF (MazeShop)
 			
 			mov flVal, \							; (0, 0, 1)
@@ -5506,7 +6334,7 @@ Maze_Process PROC EXPORT
 				fadd deltaTime
 				fstp MazeShopTimer
 				
-				vinvoke Plr_Shake, f(0.03)
+				vinvoke Plr_Shake, f(0.01)
 				invoke Vector32DSet, ADDR MazePartDust.Position, \
 				MazeShopTimer, f(1)
 				.IF (SettingsGraphicsParticles)
@@ -5848,7 +6676,7 @@ Maze_Process PROC EXPORT
 					mov UIWhiteFadeVal, 0
 					or MazeHedge, 11000b
 					vinvoke Settings_SaveEnum, OFFSET SettingsRegHedge, \
-					OFFSET MazeHedge
+					OFFSET MazeHedge, 1
 					
 					invoke alSourceStop, SndRain
 					mov eax, MazeSize[0]
@@ -5940,14 +6768,14 @@ Maze_Process PROC EXPORT
 					f(2), f(4)
 					
 					mov MazeMotrya, MAZE_MOTRYA_GENERIC
-					.IF !(MazeMotryaHedge)
-						invoke Vector32DSet, ADDR MazeMotryaPos, f(-21), v3Val.Z
-						mov MazeMotryaHedge, 1
-					.ENDIF
 					
 					fcmp CamPos.X, f(-10)
 					.IF (Carry?)
 						mov PlrCanControl, FALSE
+						.IF !(MazeMotryaHedge)
+							invoke Vector32DSet, ADDR MazeMotryaPos, f(-21), v3Val.Z
+							mov MazeMotryaHedge, 1
+						.ENDIF
 						mov PlrState, PLAYER_STATE_ETC
 						
 						bpMEM32 v3Val.X, f(-10.5)
@@ -5983,7 +6811,7 @@ Maze_Process PROC EXPORT
 				CASE 2
 					or MazeHedge, 100000b
 					vinvoke Settings_SaveEnum, OFFSET SettingsRegHedge, \
-					OFFSET MazeHedge
+					OFFSET MazeHedge, 1
 					
 					
 					mov bpAnimInterpolateSpeed, FLT_1

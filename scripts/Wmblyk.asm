@@ -8,7 +8,8 @@ ENUM	WMBLYK_NONE, \
 		WMBLYK_STRANGLE, \
 		WMBLYK_DEAD, \
 		WMBLYK_BLIND, \
-		WMBLYK_FROZEN
+		WMBLYK_FROZEN, \
+		WMBLYK_TRAM
 
 .DATA
 Wmblyk			BPEnum WMBLYK_NONE
@@ -179,7 +180,8 @@ Wmblyk_Draw PROC EXPORT
 			.ENDIF
 		.ENDIF
 		invoke glColor4fv, ADDR clWhite
-		.IF (Wmblyk != WMBLYK_STEALTH_APPEAR)
+		.IF (Wmblyk != WMBLYK_STEALTH_APPEAR) && (Wmblyk != WMBLYK_TRAM)
+			; Draw shadow
 			invoke glEnable, GL_BLEND
 			invoke glDepthMask, GL_FALSE
 			invoke glTranslatef, f(-1), f(0.01), f(-1)
@@ -867,7 +869,40 @@ Wmblyk_Process PROC EXPORT
 			
 			or GameComplete, GAME_COMPLETE_SPLASH
 			vinvoke Settings_SaveEnum, OFFSET SettingsRegComplete, \
-			OFFSET GameComplete
+			OFFSET GameComplete, 1
+		.ENDIF
+	.ELSEIF (Wmblyk == WMBLYK_TRAM)
+		.IF (WmblykAnimPlr.TrackPtr == OFFSET AnimWmblykTramEnter)
+			mov WmblykRot, rv(flLerpAngle, WmblykRot, MazeTramRot, delta10)
+		.ELSE
+			.IF (WmblykStateVal != 12345)
+				mov WmblykAnimPlr.Interpolation, BP_INTERPOLATE_LINEAR
+				invoke bpAnimPlay, ADDR WmblykAnimPlr, ADDR AnimWmblykTramEnter
+				mov WmblykStateVal, 1234
+			.ENDIF
+		.ENDIF
+		
+		fld MazeTramRot
+		fsincos
+		fmul f(2)
+		fsubr MazeTramPos.X
+		fstp WmblykPos.X
+		fmul f(2)
+		fadd MazeTramPos.Z
+		fstp WmblykPos.Z
+		
+		invoke bpProcessAnimPlayer, ADDR WmblykAnimPlr, deltaTime
+		.IF !(WmblykAnimPlr.TrackPtr)
+			bpMEM32 WmblykRot, MazeTramRot
+			.IF (WmblykStateVal == 1234)
+				mov WmblykStateVal, 12345
+			.ENDIF
+		.ENDIF
+	.ENDIF
+	
+	.IF (Wmblyk != WMBLYK_TRAM)
+		.IF (SettingsGraphicsInterpolation)
+			mov WmblykAnimPlr.Interpolation, ANIM_INTERPOLATION
 		.ENDIF
 	.ENDIF
 	ret

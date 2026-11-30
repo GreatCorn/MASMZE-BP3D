@@ -10,7 +10,6 @@ FXAfterimageAmount		BPPtr 0	; Count of afterimage frames (set with
 								; FX_SetAfterimage)
 FXAfterimageNow			BPPtr 0	; Count of afterimage frames displayed now
 FXAfterimageZoom		REAL4 0.0
-FXNoiseAmplitude		REAL4 0.5
 FXNoiseTexScale			Vector2 <0.0, 0.0>
 FXAfterimageFPSTimer	DWORD 10
 
@@ -101,7 +100,7 @@ FX_DrawGamma PROC EXPORT Gamma:REAL4
 	ret
 FX_DrawGamma ENDP
 
-FX_DrawNoise PROC EXPORT
+FX_DrawNoise PROC EXPORT Amplitude:REAL4
 	invoke glMatrixMode, GL_TEXTURE
 	call glPushMatrix
 	invoke glScalef, FXNoiseTexScale.X, FXNoiseTexScale.Y, f(1)
@@ -114,7 +113,7 @@ FX_DrawNoise PROC EXPORT
 
 	invoke glEnable, GL_BLEND
 	invoke glBlendFunc, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA
-	invoke glColor4f, f(1), f(1), f(1), FXNoiseAmplitude
+	invoke glColor4f, f(1), f(1), f(1), Amplitude
 	invoke glCallList, ScreenQuad
 	invoke glColor4fv, ADDR clWhite
 	invoke glDisable, GL_BLEND
@@ -212,7 +211,7 @@ FX_ScreenTexture ENDP
 
 FX_Create PROC EXPORT
 	fld1
-	fdiv f(128)		; Noise texture size
+	fdiv f(130)		; Noise texture size
 	fstp FXNoiseScale
 	
 	invoke FX_SetAfterimage, FX_AFTERIMAGE_AMOUNT
