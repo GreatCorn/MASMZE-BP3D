@@ -95,8 +95,8 @@ NetMazeElements STRUCT
 	MazeTeleport		BYTE ?
 	MazeTram			BYTE ?
 	MazeTramPos			Vector3 <?,?,?>
+	MazeTramRode		BYTE ?
 	MazeTramRot			REAL4 ?
-	MazeTramSpeed		REAL4 ?
 NetMazeElements ENDS
 
 ; bunch of garbage gotta clean it

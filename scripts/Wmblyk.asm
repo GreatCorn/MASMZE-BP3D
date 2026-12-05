@@ -157,6 +157,10 @@ Wmblyk_Draw PROC EXPORT
 						invoke glColor4fv, ADDR clBlack
 					.ENDIF
 				.ENDIF
+			.ELSEIF (Wmblyk == WMBLYK_TRAM)
+				.IF (WmblykStateVal & FLT_NEG) && !(DrawWireframe)
+					invoke glColor4fv, ADDR clBlack
+				.ENDIF
 			.ENDIF
 			
 			.IF (DrawWireframe)
@@ -244,14 +248,13 @@ Wmblyk_Process PROC EXPORT
 		.ENDIF
 		mov WmblykRot, rv(flLerpAngle, WmblykRot, eax, ecx)
 		
-		; Tired of waiting
-		.IF !(NetSock)
 		fld WmblykStateVal
 		fsub deltaTime
 		fstp WmblykStateVal
 		fcmp WmblykStateVal, f(-0.1)
 		.IF (Carry?)
-			.IF (WmblykCellPos.X & FLT_NEG)
+			; Tired of waiting
+			.IF (WmblykCellPos.X & FLT_NEG) && !(NetSock)
 				fcmp WmblykCellPos.X, f(-10.0)
 				.IF (Carry?)
 					Vector32DPush WmblykPos
@@ -292,7 +295,6 @@ Wmblyk_Process PROC EXPORT
 				bpMEM32 WmblykFace, TexWmblykNeutral
 			.ENDIF
 			mov WmblykCellPos.X, rv(flRandRange, f(10), f(20))
-		.ENDIF
 		.ENDIF
 		
 		wmblykRotateHead
@@ -872,13 +874,16 @@ Wmblyk_Process PROC EXPORT
 			OFFSET GameComplete, 1
 		.ENDIF
 	.ELSEIF (Wmblyk == WMBLYK_TRAM)
+		; WmblykStateVal is blinking, tram state is in MazeTramRode
 		.IF (WmblykAnimPlr.TrackPtr == OFFSET AnimWmblykTramEnter)
 			mov WmblykRot, rv(flLerpAngle, WmblykRot, MazeTramRot, delta10)
 		.ELSE
-			.IF (WmblykStateVal != 12345)
-				mov WmblykAnimPlr.Interpolation, BP_INTERPOLATE_LINEAR
+			.IF !(MazeTramRode & MAZE_TRAM_RODE_WMBLYK)
+				.IF (SettingsGraphicsInterpolation)
+					mov WmblykAnimPlr.Interpolation, BP_INTERPOLATE_LINEAR
+				.ENDIF
 				invoke bpAnimPlay, ADDR WmblykAnimPlr, ADDR AnimWmblykTramEnter
-				mov WmblykStateVal, 1234
+				or MazeTramRode, MAZE_TRAM_RODE_WMBLYK
 			.ENDIF
 		.ENDIF
 		
@@ -891,12 +896,36 @@ Wmblyk_Process PROC EXPORT
 		fadd MazeTramPos.Z
 		fstp WmblykPos.Z
 		
+		.IF (WmblykAnimPlr.TrackPtr == OFFSET AnimWmblykTramExit)
+			mov flVal, TRUE
+		.ELSE
+			mov flVal, FALSE
+		.ENDIF
 		invoke bpProcessAnimPlayer, ADDR WmblykAnimPlr, deltaTime
 		.IF !(WmblykAnimPlr.TrackPtr)
 			bpMEM32 WmblykRot, MazeTramRot
-			.IF (WmblykStateVal == 1234)
-				mov WmblykStateVal, 12345
+			.IF (flVal)
+				mov WmblykRot, 0
+				mov WmblykStateVal, 0
+				mov Wmblyk, WMBLYK_WALK
 			.ENDIF
+		.ENDIF
+		
+		invoke SndSetPos, SndWmblykB, ADDR MazeTramPos
+		
+		; Bling
+		fld WmblykStateVal
+		fsub deltaTime
+		fstp WmblykStateVal
+		fcmp WmblykStateVal, f(-0.1)
+		.IF (Carry?)
+			mov WmblykStateVal, rv(flRandRange, f(0.4), f(3))
+			.IF (rv(nRand, 3))
+				mov eax, TexWmblykNeutral
+			.ELSE
+				mov eax, TexWmblykSide
+			.ENDIF
+			mov WmblykFace, eax
 		.ENDIF
 	.ENDIF
 	

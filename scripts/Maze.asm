@@ -851,7 +851,7 @@ Maze_CollideLayout PROC EXPORT PosPtr:BPPtr, Radius:REAL4, Props:BPBool
 		.WHILE (pbx < MazeObjectsSize)
 			mov eax, MazeObjects[pbx].GLList
 			SWITCH eax
-				CASE MdlCouch
+				CASE MdlCouch, MdlKoyka
 					fld f(2)
 					fadd Radius
 					fld f(1.2)
@@ -2020,7 +2020,7 @@ Maze_LateProcess PROC EXPORT
 		invoke Rotate2DPoint, ADDR v3Val, MazeTramRot, FALSE
 		invoke Vector32DAdd, ADDR MazeTramPlrPos, ADDR v3Val
 		vinvoke Collide_RectangleOut, OFFSET MazeTramPlrPos, \
-		OFFSET Vector3Zero, f(0.7), f(6.1)
+		OFFSET Vector3Zero, f(0.6), f(6)
 		
 		invoke Vector32DLerp, ADDR MazeTramPlrPosL, ADDR MazeTramPlrPos, delta20
 		invoke Vector32DCopy, ADDR v3Val, ADDR MazeTramPlrPosL
@@ -2915,6 +2915,8 @@ Maze_ProcessTram PROC EXPORT
 		fsub deltaTime
 		fstp MazeTramTimer
 		
+		mov MazeTramSpeed, 0
+		
 		.IF !(TramAnimPlr.TrackPtr)			
 			.IF (MazeTramDoors)
 				mov flVal, \
@@ -2950,7 +2952,7 @@ Maze_ProcessTram PROC EXPORT
 				; Get all the friends along on the ride
 				fcmp MazeTramTimer, f(2.5)
 				.IF (!Carry?)
-					.IF (Wmblyk)
+					.IF (Wmblyk == WMBLYK_WALK)
 						.IF !(MazeTramRode & MAZE_TRAM_RODE_WMBLYK)
 							; Sale
 							mov flVal, \
@@ -2958,12 +2960,17 @@ Maze_ProcessTram PROC EXPORT
 							fcmp flVal, f(5)
 							.IF (Carry?) || (Keys[VK_L])
 								mov Wmblyk, WMBLYK_TRAM
-								mov WmblykStateVal, 0
-								
-								or MazeTramRode, MAZE_TRAM_RODE_WMBLYK
 							.ENDIF
-						.ELSE
-							; Scende
+						.ENDIF
+					.ENDIF
+					.IF (Virdya == VIRDYA_CHILL)
+						.IF !(MazeTramRode & MAZE_TRAM_RODE_VIRDYA)
+							mov flVal, \
+							vrv(Vector32DDistanceSqr, OFFSET MazeTramPos, OFFSET VirdyaPos)
+							fcmp flVal, f(5)
+							.IF (Carry?) || (Keys[VK_L])
+								mov Virdya, VIRDYA_TRAM
+							.ENDIF
 						.ENDIF
 					.ENDIF
 				.ENDIF
@@ -2977,6 +2984,13 @@ Maze_ProcessTram PROC EXPORT
 					invoke SndSetPos, SndTramClose, ADDR MazeTramPos
 					invoke alSourcePlay, SndTramClose
 					mov MazeTramDoors, FALSE
+					
+					.IF (Wmblyk != WMBLYK_TRAM) && (MazeTramRode & MAZE_TRAM_RODE_WMBLYK)
+						and MazeTramRode, not MAZE_TRAM_RODE_WMBLYK
+					.ENDIF
+					.IF (Virdya != VIRDYA_TRAM) && (MazeTramRode & MAZE_TRAM_RODE_VIRDYA)
+						and MazeTramRode, not MAZE_TRAM_RODE_VIRDYA
+					.ENDIF
 				.ENDIF
 			.ELSEIF !(MazeTramDoors)
 				; Open doors					
@@ -2985,6 +2999,13 @@ Maze_ProcessTram PROC EXPORT
 				invoke SndSetPos, SndTramOpen, ADDR MazeTramPos
 				invoke alSourcePlay, SndTramOpen
 				mov MazeTramDoors, TRUE
+				
+				.IF (Wmblyk == WMBLYK_TRAM)
+					vinvoke bpAnimPlay, OFFSET WmblykAnimPlr, OFFSET AnimWmblykTramExit
+				.ENDIF
+				.IF (Virdya == VIRDYA_TRAM)
+					vinvoke bpAnimPlay, OFFSET VirdyaAnimPlr, OFFSET AnimVirdyaTramExit
+				.ENDIF
 			.ENDIF
 		.ENDIF
 		
@@ -2995,6 +3016,7 @@ Maze_ProcessTram PROC EXPORT
 			.IF (pax < SIZEOF SndTramAnn/4) && (!(NetSock) || (NetHosting))
 				.IF (NetSock)
 					push pax
+					invoke Net_FormSend, NET_MAZE_ELEMENTS, NetSock
 					lea pax, SndTramAnn[pax*4]
 					mov NetSound, pax
 					invoke Vector32DCopy, ADDR NetSoundPos, ADDR MazeTramPos
@@ -3032,6 +3054,7 @@ Maze_ProcessTram PROC EXPORT
 		.IF (Carry?)
 			mov MazeTramSpeed, 0
 			mov MazeTram, MAZE_TRAM_STOP
+			invoke Net_FormSend, NET_MAZE_ELEMENTS, NetSock
 		.ENDIF
 	.ENDIF
 	
@@ -3753,8 +3776,15 @@ Maze_SpawnElements PROC EXPORT
 						invoke Vector32DF, ADDR bounds
 						invoke Vector32DAdd, ADDR bounds, ADDR v3Val
 						
-						invoke Maze_AddObject, MdlCouch, TexCouch, \
-						ADDR bounds, typeVal
+						.IF (MazeLayer > 42)
+							mov pcx, MdlKoyka
+							mov pdx, TexKoyka
+						.ELSE
+							mov pcx, MdlCouch
+							mov pdx, TexCouch
+						.ENDIF
+						
+						invoke Maze_AddObject, pcx, pdx, ADDR bounds, typeVal
 						print "spawned a fuggin couch at "
 						print str$(ebx), 32
 						print str$(posY), 9
@@ -4485,7 +4515,7 @@ Maze_SpawnElements PROC EXPORT
 Maze_SpawnElements ENDP
 
 Maze_SpawnEntities PROC EXPORT
-	LOCAL rndVal:DWORD
+	LOCAL rndVal:DWORD, v3Val:Vector3, flVal:REAL4
 	print "Spawning Maze entities with seed "
 	print str$(MazeSeed), 13, 10
 	; EBD
@@ -4532,7 +4562,16 @@ Maze_SpawnEntities PROC EXPORT
 	
 	; Vague
 	.IF (MazeLayer > 21) && (MazeLayer < 43)
-		mov VagueCount, rv(nRandLocal, VAGUE_MAX, OFFSET MazeSeed)
+		mov eax, MazeLayer
+		sub eax, 21
+		mov ecx, 21/VAGUE_MAX
+		xor edx, edx
+		div ecx
+		.IF (eax > VAGUE_MAX)
+			mov eax, VAGUE_MAX
+		.ENDIF
+		inc eax
+		mov VagueCount, rv(nRandLocal, eax, OFFSET MazeSeed)
 	.ENDIF
 	
 	; Vebra
@@ -4565,6 +4604,21 @@ Maze_SpawnEntities PROC EXPORT
 	.IF (!MazeCrevice) && (Wmblyk != WMBLYK_WALK)
 		.IF (MazeLayer > rv(IntRandRLocal, 21, 56, OFFSET MazeSeed))
 			vinvoke HDL_Spawn, HDL_WANDER
+			push pbx
+			mov rndVal, rv(IntRandRLocal, -1, 4, OFFSET MazeSeed)
+			xor pbx, pbx
+			.WHILE (SDWORD PTR pbx < SDWORD PTR rndVal)
+				invoke Maze_GetRandomPos, ADDR v3Val, FALSE
+				mov flVal, rv(nRandLocal, 4, OFFSET MazeSeed)
+				fild flVal
+				fmul PIHalf
+				fstp flVal
+				invoke Maze_AddObject, MdlBM, TexMud, ADDR v3Val, flVal
+				print "Spawned HDL gimno at "
+				Vector32DPrint v3Val
+				inc pbx
+			.ENDW
+			pop pbx
 		.ENDIF
 	.ENDIF
 	
@@ -5429,14 +5483,16 @@ Maze_Draw PROC EXPORT
 		invoke Particles_Draw, ADDR MazePartDust
 		mov ParticleMaxAlpha, FLT_1
 		
-		invoke fpuSetRounding, FPU_ROUND_FLOOR
-		fld ShilbrikMentalAnim
-		fistp flVal
-		invoke fpuSetRounding, FPU_ROUND_ROUND
-		mov pax, flVal
-		invoke glBindTexture, GL_TEXTURE_2D, TexEye[pax*4]
-		bpMEM32 ParticleFadeDist, f(0.17)
-		vinvoke Particles_Draw, OFFSET ShilbrikEyePart
+		.IF (Shilbrik)
+			invoke fpuSetRounding, FPU_ROUND_FLOOR
+			fld ShilbrikMentalAnim
+			fistp flVal
+			invoke fpuSetRounding, FPU_ROUND_ROUND
+			mov pax, flVal
+			invoke glBindTexture, GL_TEXTURE_2D, TexEye[pax*4]
+			bpMEM32 ParticleFadeDist, f(0.17)
+			vinvoke Particles_Draw, OFFSET ShilbrikEyePart
+		.ENDIF
 		
 		;invoke glEnable, GL_DEPTH_TEST
 		invoke glDepthMask, GL_TRUE

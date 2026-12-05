@@ -10,10 +10,6 @@ PARTICLE_VELOCITY_POSITION	EQU 1
 PARTICLE_VELOCITY_ROTATION	EQU 2
 PARTICLE_VELOCITY_SCALE		EQU 4
 
-;   Particles are placed sequentially in the ParticleSystem.Particles buffer and 
-; are processed by iterating through said buffer. When making changes to the
-; Particle STRUCT, respective changes must be done to the Particles_Draw and
-; Particles_Process procedures.
 Particle STRUCT
 	Lifetime REAL4 ?
 	Position Vector3 <>
@@ -185,14 +181,22 @@ Particles_Draw PROC EXPORT ParSysPtr:BPPtr
 		.IF ([pcx].Fade & PARTICLE_FADE_DIST)
 			mov Dot.X,\
 				vrv(Vector32DDistanceSqr,ADDR [pbx].Position,OFFSET CamPosL)
-			fld Dot.X
-			fmul ParticleFadeDist
-			fsub f(0.5)
-			fstp Dot.X
-			mov Dot.X, rv(flClamp, Dot.X, 0, f(1))
-			fld Dot.X
-			fmul ParticleColor[12]
-			fstp ParticleColor[12]
+			IFDEF MODE_DEBUG
+			and eax, not FLT_NEG
+			.IF (eax < FLT_INF)
+			ENDIF
+				fld Dot.X
+				fmul ParticleFadeDist
+				fsub f(0.5)
+				fstp Dot.X
+				mov Dot.X, rv(flClamp, Dot.X, 0, f(1))
+				print real4$(Dot.X), 13, 10
+				fld Dot.X
+				fmul ParticleColor[12]
+				fstp ParticleColor[12]
+			IFDEF MODE_DEBUG
+			.ENDIF
+			ENDIF
 		.ENDIF
 		
 		fld ParticleColor[12]

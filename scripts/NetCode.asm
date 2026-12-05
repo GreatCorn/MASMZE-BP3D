@@ -389,8 +389,8 @@ Net_FormRespond PROC EXPORT Sock:SOCKET, Buffer:BPPtr
 		mbm MazeTeleport, [pbx].MazeTeleport
 		mbm MazeTram, [pbx].MazeTram
 		invoke Vector3Copy, ADDR MazeTramPos, ADDR [pbx].MazeTramPos
+		;mbm MazeTramRode, [pbx].MazeTramRode
 		bpMEM32 MazeTramRot[4], [pbx].MazeTramRot
-		bpMEM32 MazeTramSpeed, [pbx].MazeTramSpeed
 		
 		ASSUME pbx:nothing
 		
@@ -698,8 +698,8 @@ Net_FormSend PROC EXPORT MsgType:BYTE, Sock:SOCKET
 		mbm [pbx].MazeTeleport, MazeTeleport
 		mbm [pbx].MazeTram, MazeTram
 		invoke Vector3Copy, ADDR [pbx].MazeTramPos, ADDR MazeTramPos
+		;mbm [pbx].MazeTramRode, MazeTramRode
 		bpMEM32 [pbx].MazeTramRot, MazeTramRot[4]
-		bpMEM32 [pbx].MazeTramSpeed, MazeTramSpeed
 		
 		pop pbx
 		ASSUME pbx:nothing
@@ -1091,7 +1091,12 @@ Net_PopulateVolatile PROC EXPORT NPVPtr:BPPtr
 		shl ax, NPS_POWERUP_SHIFT
 		or [pcx].NetState, ax
 	.ENDIF
-	invoke RtlMoveMemory, ADDR [pcx].Position, ADDR CamPosL, 12
+	;.IF (PlrState == PLAYER_STATE_TRAM)
+	;	mov pax, OFFSET MazeTramPlrPos
+	;.ELSE
+	;	mov pax, OFFSET CamPosL
+	;.ENDIF
+	invoke RtlMoveMemory, ADDR [pcx].Position, OFFSET CamPosL, 12
 	;invoke Vector3Copy, ADDR [pcx].Position, ADDR CamPosL
 	;bpMEM32 [pcx].Position.Y, PlrHeightOffset
 	mov pcx, NPVPtr
@@ -1233,26 +1238,34 @@ Net_Draw PROC EXPORT
 		&& (NetPlayers[pbx].PlayerID != -1) \
 		&& (NetPlayersVL[pbx].Visible & NET_VISIBLE_LOCAL)
 			call glPushMatrix
-			mov headPos.X, 0
+			mov headPos.Y, 0
 			
 			.IF (NetPlayersV[pbx].PlrState == PLAYER_STATE_EXITING)
 				fld MazeDoorPos.Z
 				fadd f(1.2)
 				fsub NetPlayersVL[pbx].Position.Z
 				fmul f(0.6)
-				fstp headPos.X
-				.IF !(headPos.X & FLT_NEG)
-					mov headPos.X, 0
+				fstp headPos.Y
+				.IF !(headPos.Y & FLT_NEG)
+					mov headPos.Y, 0
 				.ENDIF
 			.ELSEIF (MazeState == MAZE_STATE_HEDGE)
 				.IF (rv(Maze_OnHedgePodium, ADDR NetPlayersVL[pbx].Position))
-					bpMEM32 headPos.X, f(0.1)
+					bpMEM32 headPos.Y, f(0.1)
 				.ENDIF
 			.ELSEIF (NetPlayersV[pbx].PlrState == PLAYER_STATE_TRAM)
-				bpMEM32 headPos.X, f(0.4)
+				bpMEM32 headPos.Y, f(0.4)
 			.ENDIF
-			invoke glTranslatef, NetPlayersVL[pbx].Position.X, headPos.X, \
-			NetPlayersVL[pbx].Position.Z
+			
+			;.IF (NetPlayersV[pbx].PlrState == PLAYER_STATE_TRAM)
+			;	invoke Vector32DCopy, ADDR headPos, ADDR NetPlayersVL[pbx].Position
+			;	invoke Rotate2DPoint, ADDR headPos, MazeTramRot, FALSE
+			;	invoke Vector32DAdd, ADDR headPos, ADDR MazeTramPos
+			;	invoke glTranslate3fv, ADDR headPos
+			;.ELSE
+				invoke glTranslatef, NetPlayersVL[pbx].Position.X, headPos.Y, \
+				NetPlayersVL[pbx].Position.Z
+			;.ENDIF
 			
 			; Draw shadow
 			call glPushMatrix
@@ -1581,9 +1594,6 @@ Net_Process PROC EXPORT
 		.ENDIF
 		
 		.IF (NetHosting)
-			.IF (MazeTram)
-				invoke Net_FormSend, NET_MAZE_ELEMENTS, NetSock
-			.ENDIF
 			invoke Net_FormSend, NET_PLAYERS_VOLATILE, 0
 		.ELSE
 			invoke Net_FormSend, NET_PLAYER_VOLATILE, NetSock
@@ -1707,7 +1717,8 @@ Net_Process PROC EXPORT
 			mov Dot.Y, \
 			rv(Vector32DDistanceSqr, ADDR CamPos, ADDR NetPlayersV[pbx].Position)
 			xor pax, pax
-			.IF (PlrState == PLAYER_STATE_GAME)
+			.IF (PlrState == PLAYER_STATE_GAME) || \
+			(PlrState == PLAYER_STATE_TRAM)
 				invoke Collide_Distance, ADDR CamPos, \
 				ADDR NetPlayersV[pbx].Position, f(0.2), Dot.Y
 				mov pcx, pbx

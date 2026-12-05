@@ -75,6 +75,7 @@ Vague_Teleport PROC EXPORT VaguePtr:BPPtr
 	mov [pbx].Timer, FLT_NEG
 	
 	mov dist, rv(flRandRange, f(%VAGUE_MAX_DIST/2), f(%VAGUE_MAX_DIST))
+	;bpMEM32 dist, f(%VAGUE_MAX_DIST)
 	mov ang, rv(flRandRange, PIN, PI)
 	fld ang
 	fsincos

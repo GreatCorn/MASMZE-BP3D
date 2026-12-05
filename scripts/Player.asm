@@ -434,7 +434,7 @@ Plr_Control PROC EXPORT
 				;.ELSE
 				;	mov al, TRUE
 				;.ENDIF
-				invoke Plr_FreezeTime, al, NetSock
+				invoke Plr_FreezeTime, TRUE, NetSock
 				
 				mov InputPowerup, FALSE
 				.ENDIF
@@ -475,7 +475,7 @@ Plr_ControlLook PROC EXPORT
 	fstp InputLook.X
 	
 	; Look
-	.IF (FMain.MouseMode == BP_MOUSE_MODE_LOCKED)
+	;.IF (FMain.MouseMode == BP_MOUSE_MODE_LOCKED)
 		.IF (PlrMouseCool)
 			dec PlrMouseCool
 		.ELSE
@@ -492,7 +492,7 @@ Plr_ControlLook PROC EXPORT
 			fstp CamRot.Y
 			mov CamRot.Y, rv(flAngle, CamRot.Y)
 		.ENDIF
-	.ENDIF
+	;.ENDIF
 	ret
 Plr_ControlLook ENDP
 

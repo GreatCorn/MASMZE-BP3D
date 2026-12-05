@@ -58,6 +58,8 @@ AnimVirdyaCover		BPAnimTrack <>
 AnimVirdyaIdle		BPAnimTrack <>
 AnimVirdyaRest		BPAnimTrack <>
 AnimVirdyaSit		BPAnimTrack <>
+AnimVirdyaTramEnter	BPAnimTrack <>
+AnimVirdyaTramExit	BPAnimTrack <>
 AnimVirdyaWalk		BPAnimTrack <>
 AnimVirdyaWave		BPAnimTrack <>
 AnimWmblykBlind		BPAnimTrack <>
@@ -65,6 +67,7 @@ AnimWmblykCrawl		BPAnimTrack <>
 AnimWmblykDead		BPAnimTrack <>
 AnimWmblykStrangle	BPAnimTrack <>
 AnimWmblykTramEnter	BPAnimTrack <>
+AnimWmblykTramExit	BPAnimTrack <>
 AnimWmblykWalk		BPAnimTrack <>
 
 ; ----- FONTS -----
@@ -87,6 +90,7 @@ MdlAirlockWall		DWORD ?
 MdlArchRect			DWORD ?
 MdlArchRound		DWORD ?
 MdlArchWood			DWORD ?
+MdlBM				DWORD ?
 MdlBorderFloor		DWORD ?
 MdlBorderWall		DWORD ?
 MdlButton			DWORD ?
@@ -112,6 +116,7 @@ MdlDoorwayM			DWORD ?
 MdlFshnada			DWORD ?
 MdlGlyphs			DWORD ?
 MdlKey				DWORD ?
+MdlKoyka			DWORD ?
 MdlLamp				DWORD ?
 MdlLampAbajour		DWORD ?
 MdlLampCase			DWORD ?
@@ -241,6 +246,7 @@ TexHedge			DWORD ?
 TexIcon				DWORD ?
 TexKey				DWORD ?
 TexKoluplyk			DWORD ?
+TexKoyka			DWORD ?
 TexKubale			DWORD ?
 TexKubaleV			DWORD 9 DUP(?)
 TexLamp				DWORD ?
@@ -332,6 +338,7 @@ TexWmblykHappy		DWORD ?
 TexWmblykL			DWORD ?
 TexWmblykNeutral	DWORD ?
 TexWmblykJumpscare	DWORD ?
+TexWmblykSide		DWORD ?
 TexWmblykStr		DWORD ?, ?, ?, ?, ?, ?, ?
 TexWmblykWait		DWORD ?, ?, ?
 
@@ -363,6 +370,7 @@ SndExit			DWORD ?
 SndExit1		DWORD ?
 SndExit2		DWORD ?
 SndExplosion	DWORD ?
+SndFall			DWORD ?
 SndGlimpse		DWORD ?
 SndHBD			DWORD ?
 SndHBDO			DWORD ?
@@ -528,32 +536,34 @@ LoadResources PROC EXPORT
 		
 		LoadBPA OFFSET AnimTramAction,		"assets\anim\tramAction.bpa"
 		
-		LoadBPA OFFSET AnimVagueIdle,	"assets\anim\vagueIdle.bpa"
+		LoadBPA OFFSET AnimVagueIdle,		"assets\anim\vagueIdle.bpa"
 		mov AnimVagueIdle.Looping, TRUE
-		LoadBPA OFFSET AnimVagueWalk,	"assets\anim\vagueWalk.bpa"
+		LoadBPA OFFSET AnimVagueWalk,		"assets\anim\vagueWalk.bpa"
 		mov AnimVagueWalk.Looping, TRUE
 		
-		LoadBPA OFFSET AnimVasFloat,	"assets\anim\vasFloat.bpa"
+		LoadBPA OFFSET AnimVasFloat,		"assets\anim\vasFloat.bpa"
 		mov AnimVasFloat.Looping, TRUE
 		
-		LoadBPA OFFSET AnimVebraGo,		"assets\anim\vebraGo.bpa"
-		LoadBPA OFFSET AnimVebraSit,	"assets\anim\vebraSit.bpa"
+		LoadBPA OFFSET AnimVebraGo,			"assets\anim\vebraGo.bpa"
+		LoadBPA OFFSET AnimVebraSit,		"assets\anim\vebraSit.bpa"
 		
-		LoadBPA OFFSET AnimVirdyaAttack,"assets\anim\virdyaAttack.bpa"
-		LoadBPA OFFSET AnimVirdyaBack,	"assets\anim\virdyaBack.bpa"
+		LoadBPA OFFSET AnimVirdyaAttack,	"assets\anim\virdyaAttack.bpa"
+		LoadBPA OFFSET AnimVirdyaBack,		"assets\anim\virdyaBack.bpa"
 		mov AnimVirdyaBack.Looping, TRUE
-		LoadBPA OFFSET AnimVirdyaBlind,	"assets\anim\virdyaBlind.bpa"
+		LoadBPA OFFSET AnimVirdyaBlind,		"assets\anim\virdyaBlind.bpa"
 		LoadBPA OFFSET AnimVirdyaCornered,	"assets\anim\virdyaCornered.bpa"
 		mov AnimVirdyaCornered.Looping, TRUE
-		LoadBPA OFFSET AnimVirdyaCover,	"assets\anim\virdyaCover.bpa"
+		LoadBPA OFFSET AnimVirdyaCover,		"assets\anim\virdyaCover.bpa"
 		mov AnimVirdyaCover.Looping, TRUE
-		LoadBPA OFFSET AnimVirdyaIdle,	"assets\anim\virdyaIdle.bpa"
+		LoadBPA OFFSET AnimVirdyaTramEnter,	"assets\anim\virdyaTramEnter.bpa"
+		LoadBPA OFFSET AnimVirdyaTramExit,	"assets\anim\virdyaTramExit.bpa"
+		LoadBPA OFFSET AnimVirdyaIdle,		"assets\anim\virdyaIdle.bpa"
 		mov AnimVirdyaIdle.Looping, TRUE
-		LoadBPA OFFSET AnimVirdyaRest,	"assets\anim\virdyaRest.bpa"
-		LoadBPA OFFSET AnimVirdyaSit,	"assets\anim\virdyaSit.bpa"
-		LoadBPA OFFSET AnimVirdyaWalk,	"assets\anim\virdyaWalk.bpa"
+		LoadBPA OFFSET AnimVirdyaRest,		"assets\anim\virdyaRest.bpa"
+		LoadBPA OFFSET AnimVirdyaSit,		"assets\anim\virdyaSit.bpa"
+		LoadBPA OFFSET AnimVirdyaWalk,		"assets\anim\virdyaWalk.bpa"
 		mov AnimVirdyaWalk.Looping, TRUE
-		LoadBPA OFFSET AnimVirdyaWave,	"assets\anim\virdyaWave.bpa"
+		LoadBPA OFFSET AnimVirdyaWave,		"assets\anim\virdyaWave.bpa"
 		
 		LoadBPA OFFSET AnimWmblykBlind,		"assets\anim\wmblykBlind.bpa"
 		LoadBPA OFFSET AnimWmblykCrawl,		"assets\anim\wmblykCrawl.bpa"
@@ -562,6 +572,7 @@ LoadResources PROC EXPORT
 		mov AnimWmblykDead.Looping, TRUE
 		LoadBPA OFFSET AnimWmblykStrangle,	"assets\anim\wmblykStrangle.bpa"
 		LoadBPA OFFSET AnimWmblykTramEnter,	"assets\anim\wmblykTramEnter.bpa"
+		LoadBPA OFFSET AnimWmblykTramExit,	"assets\anim\wmblykTramExit.bpa"
 		LoadBPA OFFSET AnimWmblykWalk,		"assets\anim\wmblykWalk.bpa"
 		mov AnimWmblykWalk.Looping, TRUE
 		
@@ -584,6 +595,7 @@ LoadResources PROC EXPORT
 		LoadBPL OFFSET MdlArchRect, 		"assets\models\archRect.bpl"
 		LoadBPL OFFSET MdlArchRound, 		"assets\models\archRound.bpl"
 		LoadBPL OFFSET MdlArchWood, 		"assets\models\archWood.bpl"
+		LoadBPL OFFSET MdlBM, 				"assets\models\bm.bpl"
 		LoadBPL OFFSET MdlBorderFloor, 		"assets\models\borderFloor.bpl"
 		LoadBPL OFFSET MdlBorderWall, 		"assets\models\borderWall.bpl"
 		LoadBPL OFFSET MdlButton, 			"assets\models\button.bpl"
@@ -609,6 +621,7 @@ LoadResources PROC EXPORT
 		LoadBPL OFFSET MdlFshnada, 			"assets\models\fshnada.bpl"
 		LoadBPL OFFSET MdlGlyphs, 			"assets\models\glyphs.bpl"
 		LoadBPL OFFSET MdlKey, 				"assets\models\key.bpl"
+		LoadBPL OFFSET MdlKoyka,			"assets\models\koyka.bpl"
 		LoadBPL OFFSET MdlLamp,				"assets\models\lamp.bpl"
 		LoadBPL OFFSET MdlLampAbajour,		"assets\models\lampAbajour.bpl"
 		LoadBPL OFFSET MdlLampCase,			"assets\models\lampCase.bpl"
@@ -851,6 +864,7 @@ LoadResources PROC EXPORT
 		LoadBPT OFFSET TexHedge,		"assets\textures\hedge.bpt"
 		LoadBPT OFFSET TexIcon,			"assets\textures\icon.bpt"
 		LoadBPT OFFSET TexKoluplyk,		"assets\textures\koluplyk.bpt"
+		LoadBPT OFFSET TexKoyka,		"assets\textures\koyka.bpt"
 		LoadBPT OFFSET TexKubale,		"assets\textures\kubale.bpt"
 		LoadBPT OFFSET TexKubaleV[0],	"assets\textures\kubaleV1.bpt"
 		LoadBPT OFFSET TexKubaleV[4],	"assets\textures\kubaleV2.bpt"
@@ -990,6 +1004,7 @@ LoadResources PROC EXPORT
 		LoadBPT OFFSET TexWmblykL,		"assets\textures\wmblykL3.bpt"
 		mov bpTextureClamp, FALSE
 		LoadBPT OFFSET TexWmblykNeutral,"assets\textures\wmblykNeutral.bpt"
+		LoadBPT OFFSET TexWmblykSide,	"assets\textures\wmblykSide.bpt"
 		LoadBPT OFFSET TexWmblykStr[0],	"assets\textures\wmblykHappy.bpt"
 		LoadBPT OFFSET TexWmblykStr[4],	"assets\textures\wmblykW2.bpt"
 		LoadBPT OFFSET TexWmblykStr[8],	"assets\textures\wmblykW1.bpt"
@@ -1101,7 +1116,9 @@ LoadResources PROC EXPORT
 		LoadBPS OFFSET SndExit1,		"assets\sounds\exit1.bps"
 		LoadBPS OFFSET SndExit2,		"assets\sounds\exit2.bps"
 		LoadBPS OFFSET SndExplosion,	"assets\sounds\explosion.bps"
+		LoadBPS OFFSET SndFall,			"assets\sounds\fall.bps"
 		LoadBPS OFFSET SndGlimpse,		"assets\sounds\glimpse.bps"
+		invoke alSourcef, SndFall, AL_ROLLOFF_FACTOR, f(2)
 		LoadBPS OFFSET SndHBD,			"assets\sounds\hbd.bps"
 		invoke alSourcei, SndHBD, AL_LOOPING, AL_TRUE
 		invoke alSourcef, SndHBD, AL_ROLLOFF_FACTOR, f(3)

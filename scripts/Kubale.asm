@@ -88,7 +88,8 @@ Kubale_Process PROC EXPORT
 	.IF (NetSock)
 		xor pax, pax
 		.WHILE (pax < SIZEOF NetPlayers)
-			.IF (NetPlayersV[pbx].PlrState == PLAYER_STATE_GAME)
+			.IF (NetPlayersV[pax].PlrState == PLAYER_STATE_GAME) && \
+			(NetPlayers[pax].PlayerID != -1)
 				jmp kubaleProcess
 			.ENDIF
 			add pax, SIZEOF NetPlayerLocal

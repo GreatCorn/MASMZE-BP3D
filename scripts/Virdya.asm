@@ -3,7 +3,8 @@ ENUM	VIRDYA_NONE, \
 		VIRDYA_SCARED, \
 		VIRDYA_DEFENSIVE, \
 		VIRDYA_BLIND, \
-		VIRDYA_COVER
+		VIRDYA_COVER, \
+		VIRDYA_TRAM
 		
 .DATA
 Virdya				BPEnum VIRDYA_NONE
@@ -75,7 +76,7 @@ Virdya_Backoff ENDP
 Virdya_Scare PROC EXPORT PosPtr:BPPtr, CorrectY:BPBool
 	LOCAL flVal:REAL4
 	
-	.IF (Virdya) && (Virdya != VIRDYA_COVER)
+	.IF (Virdya) && (Virdya != VIRDYA_COVER) && (Virdya != VIRDYA_TRAM)
 		mov flVal, vrv(Vector32DDistanceSqr, PosPtr, OFFSET VirdyaPos)
 		fcmp flVal, f(4)
 		.IF (Carry?)
@@ -214,6 +215,7 @@ Virdya_Fixed ENDP
 
 Virdya_Process PROC EXPORT
 	LOCAL v2Val:Vector2, v3Val:Vector3, deltaMove:REAL4, plrPosPtr:BPPtr
+	LOCAL animState:BPEnum
 	
 	.IF (rv(Plr_Cull, OFFSET VirdyaPos))
 		mov VirdyaVisible, FALSE
@@ -224,6 +226,14 @@ Virdya_Process PROC EXPORT
 	; Get closest player position
 	mov plrPosPtr, rv(GetPlrNearPos, OFFSET VirdyaPos)
 	
+	; Head movement speed (changeable by anim)
+	.IF (Virdya == VIRDYA_CHILL) || (Virdya == VIRDYA_TRAM)
+		bpMEM32 deltaMove, delta2
+	.ELSE
+		bpMEM32 deltaMove, delta10
+	.ENDIF
+	
+	mov animState, 0
 	.IF (Virdya == VIRDYA_BLIND) && \
 	(VirdyaAnimPlr.TrackPtr != OFFSET AnimVirdyaBlind)
 		invoke bpAnimPlay, ADDR VirdyaAnimPlr, ADDR AnimVirdyaBlind
@@ -247,9 +257,23 @@ Virdya_Process PROC EXPORT
 		.IF (SettingsGraphicsInterpolation)
 			mov VirdyaAnimPlr.Interpolation, BP_INTERPOLATE_LINEAR
 		.ENDIF
+	.ELSEIF (Virdya == VIRDYA_TRAM)
+		.IF (SettingsGraphicsInterpolation)
+			mov VirdyaAnimPlr.Interpolation, BP_INTERPOLATE_LINEAR
+		.ENDIF
+		.IF (VirdyaAnimPlr.TrackPtr != OFFSET AnimVirdyaTramEnter) && \
+		!(MazeTramRode & MAZE_TRAM_RODE_VIRDYA)
+			or MazeTramRode, MAZE_TRAM_RODE_VIRDYA
+			mov VirdyaAnimPlr.Speed, FLT_1
+			invoke bpAnimPlay, ADDR VirdyaAnimPlr, ADDR AnimVirdyaTramEnter
+			mov VirdyaBlinkTimer, 0
+		.ENDIF
+		.IF (VirdyaAnimPlr.TrackPtr == OFFSET AnimVirdyaTramExit)
+			mov animState, 1
+		.ENDIF
 	.ENDIF
 	invoke bpProcessAnimPlayer, ADDR VirdyaAnimPlr, deltaTime
-	; Animate blind face
+	; Animate facehead
 	.IF (Virdya == VIRDYA_BLIND)
 		.IF (pax)
 			.IF (rv(flInRange, VirdyaAnimPlr.Timer, f(48), f(78)))
@@ -306,17 +330,68 @@ Virdya_Process PROC EXPORT
 		.IF !(VirdyaAnimPlr.TrackPtr)
 			invoke bpAnimPlay, ADDR VirdyaAnimPlr, ADDR AnimVirdyaCover
 		.ENDIF
+	.ELSEIF (Virdya == VIRDYA_TRAM)
+		.IF (VirdyaAnimPlr.TrackPtr == OFFSET AnimVirdyaTramEnter)
+			invoke Vector32DCopy, ADDR VirdyaLookPos, ADDR MazeTramPos
+			fld VirdyaAnimPlr.Timer
+			fistp v3Val.X
+			mov ecx, v3Val.X
+			.IF (ecx > 34) && (ecx < 50)
+				bpMEM32 VirdyaLookPos.Y, f(-5)
+			.ELSE
+				bpMEM32 VirdyaLookPos.Y, f(1.5)
+			.ENDIF
+		.ELSEIF (VirdyaAnimPlr.TrackPtr == OFFSET AnimVirdyaTramExit)
+			;invoke Vector32DCopy, ADDR VirdyaLookPos, ADDR MazeTramPos
+			
+			bpMEM32 VirdyaLookPos.Z, MazeTramPos.Z
+			fld MazeTramRot
+			fcos
+			fmul f(3)
+			fsubr MazeTramPos.X
+			fstp VirdyaLookPos.X
+			
+			fld VirdyaAnimPlr.Timer
+			fistp v3Val.X
+			mov ecx, v3Val.X
+			.IF (ecx < 21)
+				fld MazeTramRot
+				fcos
+				fmul f(-4)
+				fadd MazeTramPos.Z
+				fstp VirdyaLookPos.Z
+				bpMEM32 VirdyaLookPos.Y, f(1.5)
+			.ELSEIF (ecx >= 44) && (ecx <= 54)
+				bpMEM32 VirdyaLookPos.Y, f(-5)
+				bpMEM32 VirdyaFace, TexVirdyaN
+			.ELSEIF (ecx >= 54) && (ecx <= 80)
+				bpMEM32 deltaMove, delta10
+				bpMEM32 VirdyaLookPos.Y, f(0.2)
+				bpMEM32 VirdyaFace, TexVirdyaBlinkN
+				.IF (rv(SndPlaying, SndFall) != AL_PLAYING)
+					invoke Vector32DCopy, ADDR v3Val, ADDR VirdyaPos
+					bpMEM32 v3Val.Y, f(-6)
+					invoke alSourcefv, SndFall, AL_POSITION, ADDR v3Val
+					invoke alSourcePlay, SndFall
+				.ENDIF
+			.ELSEIF (ecx >= 80) && (ecx <= 99)
+				bpMEM32 VirdyaLookPos.Y, f(-1)
+				bpMEM32 VirdyaFace, TexVirdyaSquint
+			.ELSEIF (ecx >= 99) && (ecx <= 142)
+				bpMEM32 VirdyaLookPos.Y, f(-4)
+				bpMEM32 VirdyaFace, TexVirdyaSquint
+			.ELSE
+				bpMEM32 VirdyaLookPos.Y, f(1.5)
+			.ENDIF
+		.ENDIF
 	.ENDIF
-	.IF (VirdyaAnimPlr.TrackPtr != OFFSET AnimVirdyaBlind) && \
-	(VirdyaAnimPlr.TrackPtr != OFFSET AnimVirdyaSit) && \
-	(SettingsGraphicsInterpolation)
-		mov VirdyaAnimPlr.Interpolation, BP_INTERPOLATE_LINEAR_S
-	.ENDIF
-	
-	.IF (Virdya == VIRDYA_CHILL)
-		bpMEM32 deltaMove, delta2
-	.ELSE
-		bpMEM32 deltaMove, delta10
+	.IF (SettingsGraphicsInterpolation)
+		.IF (VirdyaAnimPlr.TrackPtr != OFFSET AnimVirdyaBlind) && \
+		(VirdyaAnimPlr.TrackPtr != OFFSET AnimVirdyaSit) && \
+		(VirdyaAnimPlr.TrackPtr != OFFSET AnimVirdyaTramEnter) && \
+		(VirdyaAnimPlr.TrackPtr != OFFSET AnimVirdyaTramExit)
+			mov VirdyaAnimPlr.Interpolation, BP_INTERPOLATE_LINEAR_S
+		.ENDIF
 	.ENDIF
 	
 	; Look at position
@@ -345,7 +420,11 @@ Virdya_Process PROC EXPORT
 		fld VirdyaHeadRot.Y
 		fsub v3Val.X
 		fadd VirdyaRot
-		fstp VirdyaRot
+		.IF (Virdya == VIRDYA_TRAM)
+			fstp st
+		.ELSE
+			fstp VirdyaRot
+		.ENDIF
 		bpMEM32 VirdyaHeadRot.Y, v3Val.X	
 	.ENDIF
 	mov VirdyaRot, rv(flAngle, VirdyaRot)
@@ -358,7 +437,7 @@ Virdya_Process PROC EXPORT
 		.ENDIF
 		mov eax, TexVirdyaBlink
 		.IF (VirdyaFace != eax)
-			.IF (Virdya == VIRDYA_CHILL)
+			.IF (Virdya == VIRDYA_CHILL) || (Virdya == VIRDYA_TRAM)
 				bpMEM32 VirdyaFace, TexVirdyaNeut[0]
 			.ELSEIF (Virdya != VIRDYA_BLIND) && (Virdya != VIRDYA_COVER)
 				bpMEM32 VirdyaFace, TexVirdyaN
@@ -366,6 +445,7 @@ Virdya_Process PROC EXPORT
 		.ENDIF
 	.ENDIF
 	
+	; Move
 	invoke Vector32DCopy, ADDR v3Val, ADDR VirdyaPos
 	;invoke Vector32DMove, ADDR VirdyaPos, ADDR VirdyaTarget, deltaTime
 	fld VirdyaRot
@@ -388,65 +468,77 @@ Virdya_Process PROC EXPORT
 	fstp VirdyaPos.X
 	
 	; World collison
-	invoke Maze_CollideLayout, ADDR VirdyaPos, f(0.7), TRUE
-	
-	invoke Collide_Distance, ADDR CamPos, ADDR VirdyaPos, f(0.3), 0
-	.IF (PlrState == PLAYER_STATE_GAME) && (Virdya != VIRDYA_BLIND) && \
-	(Virdya != VIRDYA_COVER)
-		.IF (pax) && ((InputMovement.X) || (InputMovement.Y))
-			mov VirdyaSpeed, FLT_1 or FLT_NEG
-			mov VirdyaLookPtr, OFFSET CamPos
-			;invoke Vector3Copy, ADDR VirdyaLookPos, ADDR CamPos
-			
-			; Send net stuff?
-			invoke Net_FormSend, NET_MAZE_ENTITIES, NetSock
+	.IF (Virdya != VIRDYA_TRAM)
+		invoke Maze_CollideLayout, ADDR VirdyaPos, f(0.7), TRUE
+		
+		; Player collision
+		.IF (PlrState == PLAYER_STATE_GAME)
+			invoke Collide_Distance, ADDR CamPos, ADDR VirdyaPos, f(0.3), 0
+			.IF (Virdya != VIRDYA_BLIND) && (Virdya != VIRDYA_COVER)
+				.IF (pax) && ((InputMovement.X) || (InputMovement.Y))
+					mov VirdyaSpeed, FLT_1 or FLT_NEG
+					mov VirdyaLookPtr, OFFSET CamPos
+					;invoke Vector3Copy, ADDR VirdyaLookPos, ADDR CamPos
+					
+					; Send net stuff?
+					invoke Net_FormSend, NET_MAZE_ENTITIES, NetSock
+				.ENDIF
+			.ENDIF
 		.ENDIF
+		
+		; Get speed
+		mov VirdyaCurSpeed, rv(Vector32DDistance, ADDR v3Val, OFFSET VirdyaPos)
 	.ENDIF
 	
-	; Get speed
-	mov VirdyaCurSpeed, rv(Vector32DDistance, ADDR v3Val, OFFSET VirdyaPos)
 	
-	.IF (VirdyaAnimPlr.TrackPtr == OFFSET AnimVirdyaAttack)
-		bpMEM32 v3Val.Y, delta2
-	.ELSEIF (VirdyaAnimPlr.TrackPtr == OFFSET AnimVirdyaWave)
-		bpMEM32 v3Val.Y, deltaTime
-	.ELSE
+	; Choose turn speed
+	SWITCH VirdyaAnimPlr.TrackPtr
+		CASE OFFSET AnimVirdyaAttack
+			bpMEM32 v3Val.Y, delta2
+		
+		CASE OFFSET AnimVirdyaWave, OFFSET AnimVirdyaTramEnter, OFFSET AnimVirdyaTramExit
+			bpMEM32 v3Val.Y, deltaTime
+		
+		DEFAULT
+			fld VirdyaCurSpeed
+			fmul f(2)
+			fstp v3Val.Y
+			invoke SndFade, ADDR SndVirdya, 0, delta2
+	ENDSW
+	
+	.IF (Virdya != VIRDYA_TRAM)
+		mov VirdyaRot, rv(flLerpAngle, VirdyaRot, v2Val.Y, v3Val.Y)
 		fld VirdyaCurSpeed
-		fmul f(2)
-		fstp v3Val.Y
-		invoke SndFade, ADDR SndVirdya, 0, delta2
-	.ENDIF
-	mov VirdyaRot, rv(flLerpAngle, VirdyaRot, v2Val.Y, v3Val.Y)
-	fld VirdyaCurSpeed
-	fdiv deltaTime
-	fstp VirdyaCurSpeed	; preserve for later
-	
-	; Animate
-	;print real4$(VirdyaCurSpeed), 13, 10
-	fcmp VirdyaCurSpeed, f(0.1)
-	.IF (!Carry?)
-		.IF (VirdyaSpeed & FLT_NEG)
-			mov pax, OFFSET AnimVirdyaBack
-		.ELSE
-			mov pax, OFFSET AnimVirdyaWalk
+		fdiv deltaTime
+		fstp VirdyaCurSpeed	; preserve for later
+		
+		; Animate
+		;print real4$(VirdyaCurSpeed), 13, 10
+		fcmp VirdyaCurSpeed, f(0.1)
+		.IF (!Carry?)
+			.IF (VirdyaSpeed & FLT_NEG)
+				mov pax, OFFSET AnimVirdyaBack
+			.ELSE
+				mov pax, OFFSET AnimVirdyaWalk
+			.ENDIF
+			.IF (VirdyaAnimPlr.TrackPtr != pax)
+				invoke bpAnimPlay, ADDR VirdyaAnimPlr, pax
+			.ENDIF
+			bpMEM32 VirdyaAnimPlr.Speed, VirdyaCurSpeed
+		.ELSEIF (Virdya != VIRDYA_COVER)
+			.IF (VirdyaAnimPlr.TrackPtr == OFFSET AnimVirdyaWalk) || \
+			(VirdyaAnimPlr.TrackPtr == OFFSET AnimVirdyaBack) || \
+			!(VirdyaAnimPlr.TrackPtr) || \
+			((VirdyaAnimPlr.TrackPtr == OFFSET AnimVirdyaCornered) \
+			&& (Virdya == VIRDYA_CHILL))
+				invoke bpAnimPlay, ADDR VirdyaAnimPlr, ADDR AnimVirdyaIdle
+			.ENDIF
+			mov VirdyaAnimPlr.Speed, FLT_1
 		.ENDIF
-		.IF (VirdyaAnimPlr.TrackPtr != pax)
-			invoke bpAnimPlay, ADDR VirdyaAnimPlr, pax
-		.ENDIF
-		bpMEM32 VirdyaAnimPlr.Speed, VirdyaCurSpeed
-	.ELSEIF (Virdya != VIRDYA_COVER)
-		.IF (VirdyaAnimPlr.TrackPtr == OFFSET AnimVirdyaWalk) || \
-		(VirdyaAnimPlr.TrackPtr == OFFSET AnimVirdyaBack) || \
-		!(VirdyaAnimPlr.TrackPtr) || \
-		((VirdyaAnimPlr.TrackPtr == OFFSET AnimVirdyaCornered) \
-		&& (Virdya == VIRDYA_CHILL))
-			invoke bpAnimPlay, ADDR VirdyaAnimPlr, ADDR AnimVirdyaIdle
-		.ENDIF
-		mov VirdyaAnimPlr.Speed, FLT_1
 	.ENDIF
 	
 	; Self-scare behaviour
-	.IF (Virdya != VIRDYA_BLIND) && (Virdya != VIRDYA_COVER)
+	.IF (Virdya != VIRDYA_BLIND) && (Virdya != VIRDYA_COVER) && (Virdya != VIRDYA_TRAM)
 		.IF (PlrGlyphs == 6) && (PlrGlyphsInMaze)
 			invoke Virdya_Scare, ADDR PlrGlyphPos[0], FALSE
 		.ELSEIF (PlrGlyphs < 6) && (Virdya != VIRDYA_SCARED)
@@ -551,19 +643,52 @@ Virdya_Process PROC EXPORT
 			.ENDIF
 			mov VirdyaSpeed, 0
 		.ENDIF
+	.ELSEIF (Virdya == VIRDYA_TRAM)
+		.IF (VirdyaAnimPlr.TrackPtr == OFFSET AnimVirdyaTramEnter)
+			fld MazeTramRot
+			fadd PIHalf
+			fstp v3Val.X
+			mov v3Val.X, rv(flAngle, v3Val.X)
+			mov VirdyaRot, rv(flLerpAngle, VirdyaRot, v3Val.X, delta10)
+		.ELSEIF (VirdyaAnimPlr.TrackPtr == OFFSET AnimVirdyaTramExit)
+			fld MazeTramRot
+			fsub PIHalf
+			fstp VirdyaRot
+		.ELSEIF !(VirdyaAnimPlr.TrackPtr)
+			.IF (animState)
+				mov Virdya, VIRDYA_CHILL
+			.ELSE
+				fld MazeTramRot
+				fadd PIHalf
+				fstp VirdyaRot
+			.ENDIF
+		.ENDIF
+		
+		fld MazeTramRot
+		fsincos
+		fmul f(2)
+		fsubr MazeTramPos.X
+		fstp VirdyaPos.X
+		fmul f(2)
+		fadd MazeTramPos.Z
+		fstp VirdyaPos.Z
+		
+		mov VirdyaLookPtr, 0
+		
+		mov VirdyaSpeed, 0
 	.ENDIF
 	invoke SndSetPos, SndVirdya, ADDR VirdyaPos
 	
 	; Blink and rand move
 	fld VirdyaBlinkTimer
-	.IF (Virdya == VIRDYA_CHILL) || (Virdya == VIRDYA_BLIND)
+	.IF (Virdya == VIRDYA_CHILL) || (Virdya == VIRDYA_BLIND) || (Virdya == VIRDYA_TRAM)
 		fsub deltaTime
 	.ELSE
 		fsub delta2
 	.ENDIF
 	fstp VirdyaBlinkTimer
 	.IF (VirdyaBlinkTimer & FLT_NEG)
-		.IF (Virdya == VIRDYA_CHILL)
+		.IF (Virdya == VIRDYA_CHILL) || (Virdya == VIRDYA_TRAM)
 			bpMEM32 VirdyaFace, TexVirdyaBlink
 		.ELSE
 			bpMEM32 VirdyaFace, TexVirdyaBlinkN
@@ -619,8 +744,16 @@ Virdya_Process PROC EXPORT
 					.ENDIF
 				.ENDIF
 			.ELSE
-				mov Virdya, VIRDYA_CHILL
-				bpMEM32 VirdyaFace, TexVirdyaN
+				.IF (Virdya == VIRDYA_TRAM)
+					mov VirdyaLookPos.X, rv(flRandRange, f(-3), f(3))
+					mov VirdyaLookPos.Z, rv(flRandRange, f(-3), f(3))
+					mov VirdyaLookPos.Y, rv(flRandRange, f(0), f(1.6))
+					invoke Vector3Add, ADDR VirdyaLookPos, ADDR VirdyaPos
+					bpMEM32 VirdyaFace, TexVirdyaNeut[12]
+				.ELSE
+					mov Virdya, VIRDYA_CHILL
+					bpMEM32 VirdyaFace, TexVirdyaN
+				.ENDIF
 				mov VirdyaStrafe, 0
 			.ENDIF
 			
